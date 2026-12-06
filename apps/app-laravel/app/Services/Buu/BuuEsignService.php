@@ -120,7 +120,37 @@ class BuuEsignService
             'status' => $result['status'] ?? null,
         ]);
 
+        if (in_array(strtolower((string) ($result['status'] ?? '')), ['fail', 'failed', 'error'], true)) {
+            $detail = $this->withoutPersonalFields($result);
+            Log::error('e-sign SendDocumentSign rejected by BUU', [
+                'document_id' => $documentId,
+                'doc_filename' => $docFilename,
+                'doc_bucket' => $payload['doc_bucket'],
+                'doc_sysname' => $payload['doc_sysname'],
+                'response' => $detail,
+            ]);
+
+            throw new BuuApiException('ระบบลงนามอิเล็กทรอนิกส์ไม่รับเอกสาร กรุณาลองใหม่หรือแจ้งผู้ดูแลระบบ', 502, $detail);
+        }
+
         return $result;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function withoutPersonalFields(array $data): array
+    {
+        $clean = [];
+        foreach ($data as $key => $value) {
+            if (preg_match('/citizen|psn_id|token|secret/i', (string) $key) === 1) {
+                continue;
+            }
+            $clean[$key] = is_array($value) ? $this->withoutPersonalFields($value) : $value;
+        }
+
+        return $clean;
     }
 
     /**
