@@ -28,8 +28,10 @@ class DocumentOwnership
     {
         $user = $this->current->user($request);
         $active = $request->hasSession() ? $request->session()->get(CurrentUser::ACTIVE_UNIT_KEY) : null;
-        $code = ($user['is_super_admin'] ?? false) ? $request->input('owner_unit_code', $active) : $active;
-        if (! $code && ! config('auth_ldap.enforced')) {
+        $superAdmin = (bool) ($user['is_super_admin'] ?? false);
+        $code = $superAdmin ? ($request->input('owner_unit_code') ?: $active) : $active;
+        // A Super Admin has no active unit, so uploads default to the legal division unless one is chosen.
+        if (! $code && ($superAdmin || ! config('auth_ldap.enforced'))) {
             $code = $this->legalUnitCode();
         }
         $unit = is_string($code) ? $this->units->find($code) : null;

@@ -7,8 +7,8 @@
           <p class="mb-4">งานบนหน้านี้ยังอยู่ กรุณาเข้าสู่ระบบด้วยบัญชีเดิมเพื่อทำต่อ</p>
           <v-alert v-if="errorMessage" type="error" variant="tonal" class="mb-4">{{ errorMessage }}</v-alert>
           <v-form @submit.prevent="submit">
-            <v-text-field :model-value="auth.user?.username" label="ชื่อผู้ใช้" variant="outlined" readonly autocomplete="username" />
-            <v-text-field v-model="password" label="รหัสผ่าน" type="password" variant="outlined" autocomplete="current-password" :disabled="loading" autofocus />
+            <v-text-field :model-value="auth.user?.username" label="ชื่อผู้ใช้" variant="outlined" readonly autocomplete="username" class="mb-4" />
+            <v-text-field v-model="password" label="รหัสผ่าน" type="password" variant="outlined" autocomplete="current-password" :disabled="loading" autofocus class="mb-2" />
             <div class="d-flex justify-end ga-2 mt-2">
               <v-btn variant="text" :disabled="loading" @click="auth.logout('/login')">ออกจากหน้านี้</v-btn>
               <v-btn type="submit" color="primary" :loading="loading" :disabled="!password">เข้าสู่ระบบอีกครั้ง</v-btn>
