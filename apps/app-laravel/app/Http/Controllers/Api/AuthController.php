@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Services\Auth\CurrentUser;
+use App\Services\Auth\MfaService;
 use App\Services\Auth\MongoUserStore;
 use App\Services\Buu\BuuApiException;
 use App\Services\Buu\BuuLdapService;
@@ -12,6 +13,8 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 
@@ -22,7 +25,14 @@ class AuthController extends Controller
         private readonly UmsPersonService $ums,
         private readonly MongoUserStore $users,
         private readonly CurrentUser $currentUser,
+        private readonly MfaService $mfa,
     ) {}
+
+    public const MFA_DAY_COOKIE = 'lawspace_mfa_day';
+
+    public const MFA_PENDING_KEY = 'auth_mfa_pending';
+
+    private const MFA_PENDING_SECONDS = 300;
 
     public function login(Request $request): JsonResponse
     {
@@ -107,10 +117,59 @@ class AuthController extends Controller
             $person = null;
         }
 
-        return $this->completeLogin($request, $username, ['name' => $person['name'] ?? $username], $person);
+        return $this->completeLogin($request, $username, ['name' => $person['name'] ?? $username], $person, false);
     }
 
-    private function completeLogin(Request $request, string $username, array $profile, ?array $person): JsonResponse
+    public function mfaVerify(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'code' => ['required', 'string', 'max:32'],
+            'recovery' => ['sometimes', 'boolean'],
+        ], [
+            'code.required' => 'กรุณากรอกรหัสยืนยัน',
+            'code.max' => 'รหัสยืนยันยาวเกินกำหนด',
+        ]);
+
+        $username = $this->pendingUsername($request);
+        if ($username === null) {
+            return response()->json(['message' => 'หมดเวลายืนยันตัวตน กรุณาเข้าสู่ระบบใหม่', 'restart' => true], 401);
+        }
+
+        $user = $this->users->find($username);
+        if (! $this->mfa->enrolled($user)) {
+            return response()->json(['message' => 'บัญชีนี้ยังไม่ได้ตั้งค่าแอปยืนยันตัวตน'], 409);
+        }
+
+        $throttleKey = 'auth-mfa|'.$username.'|'.$request->ip();
+        $maxAttempts = (int) config('auth_ldap.mfa_max_attempts', 5);
+        if (RateLimiter::tooManyAttempts($throttleKey, $maxAttempts)) {
+            $request->session()->forget(self::MFA_PENDING_KEY);
+            $this->mfaAudit($username, 'mfa_verify', 'throttled');
+
+            return response()
+                ->json(['message' => 'กรอกรหัสผิดบ่อยเกินไป กรุณารอสักครู่แล้วเข้าสู่ระบบใหม่', 'restart' => true], 429)
+                ->header('Retry-After', (string) RateLimiter::availableIn($throttleKey));
+        }
+
+        $recovery = (bool) ($data['recovery'] ?? false);
+        $valid = $recovery
+            ? $this->mfa->verifyRecoveryCode($username, $data['code'])
+            : $this->mfa->verifyCode($username, $data['code']);
+
+        if (! $valid) {
+            RateLimiter::hit($throttleKey, (int) config('auth_ldap.mfa_decay_seconds', 300));
+            $this->mfaAudit($username, 'mfa_verify', 'failed');
+
+            return response()->json(['message' => $recovery ? 'รหัสสำรองไม่ถูกต้องหรือถูกใช้ไปแล้ว' : 'รหัสยืนยันไม่ถูกต้อง'], 422);
+        }
+
+        RateLimiter::clear($throttleKey);
+        $this->mfaAudit($username, $recovery ? 'mfa_recovery_used' : 'mfa_verify', 'success');
+
+        return $this->finishLogin($request, $username, true);
+    }
+
+    private function completeLogin(Request $request, string $username, array $profile, ?array $person, bool $checkMfa = true): JsonResponse
     {
         $user = $this->users->upsertFromLogin(
             $username,
@@ -125,10 +184,82 @@ class AuthController extends Controller
             return response()->json(['message' => 'บัญชีนี้ถูกปิดการใช้งาน'], 403);
         }
 
+        if ($checkMfa && $this->mfa->enforced()) {
+            $enrolled = $this->mfa->enrolled($user);
+            if ($enrolled && $this->hasValidDayCookie($request, $username, $user)) {
+                return $this->finishLogin($request, $username, false);
+            }
+
+            $request->session()->put(self::MFA_PENDING_KEY, ['username' => $username, 'at' => time()]);
+
+            return response()->json(['mfa_required' => $enrolled, 'mfa_setup_required' => ! $enrolled]);
+        }
+
+        return $this->finishLogin($request, $username, false);
+    }
+
+    private function finishLogin(Request $request, string $username, bool $issueDayCookie): JsonResponse
+    {
         $this->currentUser->login($request, $username);
+        $request->session()->forget(self::MFA_PENDING_KEY);
         $this->audit($username, 'success', $request);
 
-        return response()->json($this->currentUser->payload($this->currentUser->user($request), $request));
+        $response = response()->json($this->currentUser->payload($this->currentUser->user($request), $request));
+        if ($issueDayCookie) {
+            [$token, $expires] = $this->mfa->issueDayToken($username);
+            $response->withCookie(Cookie::make(
+                self::MFA_DAY_COOKIE,
+                $username.'|'.$token,
+                max(1, (int) ceil(Carbon::now()->diffInSeconds($expires, false) / 60)),
+                '/',
+                null,
+                $request->isSecure(),
+                true,
+                false,
+                'lax',
+            ));
+        }
+
+        return $response;
+    }
+
+    private function pendingUsername(Request $request): ?string
+    {
+        $pending = $request->hasSession() ? $request->session()->get(self::MFA_PENDING_KEY) : null;
+        if (! is_array($pending) || ! is_string($pending['username'] ?? null)
+            || time() - (int) ($pending['at'] ?? 0) > self::MFA_PENDING_SECONDS) {
+            return null;
+        }
+
+        return $pending['username'];
+    }
+
+    /** @return array{0: string, 1: string}|null [username, token] */
+    private function dayCookie(Request $request): ?array
+    {
+        $value = $request->cookie(self::MFA_DAY_COOKIE);
+        if (! is_string($value) || ! str_contains($value, '|')) {
+            return null;
+        }
+        [$cookieUser, $token] = explode('|', $value, 2);
+
+        return [MongoUserStore::key($cookieUser), $token];
+    }
+
+    private function hasValidDayCookie(Request $request, string $username, array $user): bool
+    {
+        $cookie = $this->dayCookie($request);
+
+        return $cookie !== null && $cookie[0] === $username && $this->mfa->validDayToken($user, $cookie[1]);
+    }
+
+    private function mfaAudit(string $username, string $action, string $result): void
+    {
+        $messages = [
+            'mfa_verify' => 'ยืนยันตัวตนด้วยแอป',
+            'mfa_recovery_used' => 'ยืนยันตัวตนด้วยรหัสสำรอง',
+        ];
+        app(\App\Services\Audit\AuditLogger::class)->record($action, 'auth', $username, $messages[$action] ?? $action, [], $username, null, ['result' => $result === 'success' ? 'success' : 'failed']);
     }
 
     public function me(Request $request): JsonResponse
@@ -182,9 +313,13 @@ class AuthController extends Controller
     public function logout(Request $request): Response
     {
         app(\App\Services\Audit\AuditLogger::class)->record('logout', 'auth', $this->currentUser->user($request)['username'] ?? '', 'ออกจากระบบ');
+        $cookie = $this->dayCookie($request);
+        if ($cookie !== null) {
+            $this->mfa->revokeDayToken($cookie[0], $cookie[1]);
+        }
         $this->currentUser->logout($request);
 
-        return response()->noContent();
+        return response()->noContent()->withCookie(Cookie::forget(self::MFA_DAY_COOKIE));
     }
 
     private function isInvalidCredentials(BuuApiException $exception): bool

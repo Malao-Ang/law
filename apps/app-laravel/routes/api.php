@@ -36,6 +36,7 @@ Route::get('/lookups', LookupController::class);
 Route::get('/auth/config', [AuthController::class, 'config']);
 Route::post('/auth/dev-login', [AuthController::class, 'devLogin']);
 Route::post('/auth/login', [AuthController::class, 'login']);
+Route::post('/auth/mfa/verify', [AuthController::class, 'mfaVerify']);
 Route::get('/auth/me', [AuthController::class, 'me']);
 Route::post('/auth/logout', [AuthController::class, 'logout']);
 Route::post('/auth/active-unit', [AuthController::class, 'activeUnit']);
