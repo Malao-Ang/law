@@ -137,6 +137,7 @@ class CurrentUser
             'needs_unit_selection' => $needsSelection,
             'can_upload' => app(DocumentAccess::class)->allows($request, 'upload'),
             'auth_enforced' => (bool) config('auth_ldap.enforced'),
+            'mfa_enrolled' => app(MfaService::class)->enrolled($user),
             'session_expires_at' => ((int) $request->session()->get(self::LOGIN_AT_KEY) + (int) config('auth_ldap.max_session_seconds')) * 1000,
             'session_idle_expires_at' => (time() + (int) config('session.lifetime') * 60) * 1000,
         ];

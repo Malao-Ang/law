@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 
@@ -31,6 +32,8 @@ class AuthController extends Controller
     public const MFA_DAY_COOKIE = 'lawspace_mfa_day';
 
     public const MFA_PENDING_KEY = 'auth_mfa_pending';
+
+    public const MFA_SECRET_KEY = 'auth_mfa_secret';
 
     private const MFA_PENDING_SECONDS = 300;
 
@@ -169,6 +172,83 @@ class AuthController extends Controller
         return $this->finishLogin($request, $username, true);
     }
 
+    public function mfaSetup(Request $request): JsonResponse
+    {
+        $request->validate(['current_code' => ['sometimes', 'nullable', 'string', 'max:32']]);
+
+        [$username, $pending] = $this->mfaActor($request);
+        if ($username === null) {
+            return response()->json(['message' => 'หมดเวลายืนยันตัวตน กรุณาเข้าสู่ระบบใหม่', 'restart' => true], 401);
+        }
+
+        $enrolled = $this->mfa->enrolled($this->users->find($username));
+        if ($enrolled && ($pending || ! $this->mfa->verifyCode($username, (string) $request->input('current_code', '')))) {
+            return response()->json(['message' => $pending ? 'บัญชีนี้ตั้งค่าแอปยืนยันตัวตนแล้ว' : 'กรุณากรอกรหัสปัจจุบันจากแอปก่อนเปลี่ยนเครื่อง'], 422);
+        }
+
+        $secret = $this->mfa->newSecret();
+        $request->session()->put(self::MFA_SECRET_KEY, Crypt::encryptString($secret));
+
+        return response()->json(['secret' => $secret, 'qr_svg' => $this->mfa->qrSvg($username, $secret)]);
+    }
+
+    public function mfaEnable(Request $request): JsonResponse
+    {
+        $data = $request->validate(['code' => ['required', 'string', 'max:32']], [
+            'code.required' => 'กรุณากรอกรหัสยืนยัน',
+            'code.max' => 'รหัสยืนยันยาวเกินกำหนด',
+        ]);
+
+        [$username, $pending] = $this->mfaActor($request);
+        $stored = $request->session()->get(self::MFA_SECRET_KEY);
+        if ($username === null) {
+            return response()->json(['message' => 'หมดเวลายืนยันตัวตน กรุณาเข้าสู่ระบบใหม่', 'restart' => true], 401);
+        }
+        if (! is_string($stored)) {
+            return response()->json(['message' => 'หมดเวลาตั้งค่า กรุณาเริ่มใหม่'], 409);
+        }
+
+        $throttleKey = 'auth-mfa|'.$username.'|'.$request->ip();
+        if (RateLimiter::tooManyAttempts($throttleKey, (int) config('auth_ldap.mfa_max_attempts', 5))) {
+            return response()
+                ->json(['message' => 'กรอกรหัสผิดบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่'], 429)
+                ->header('Retry-After', (string) RateLimiter::availableIn($throttleKey));
+        }
+
+        $codes = $this->mfa->enroll($username, Crypt::decryptString($stored), $data['code']);
+        if ($codes === null) {
+            RateLimiter::hit($throttleKey, (int) config('auth_ldap.mfa_decay_seconds', 300));
+
+            return response()->json(['message' => 'รหัสยืนยันไม่ถูกต้อง กรุณาตรวจเวลาในมือถือแล้วลองใหม่'], 422);
+        }
+
+        RateLimiter::clear($throttleKey);
+        $request->session()->forget(self::MFA_SECRET_KEY);
+        $this->mfaAudit($username, 'mfa_enabled', 'success');
+
+        if ($pending) {
+            $response = $this->finishLogin($request, $username, true);
+            $response->setData(array_merge($response->getData(true), ['recovery_codes' => $codes]));
+
+            return $response;
+        }
+
+        return response()->json(['recovery_codes' => $codes])->withCookie(Cookie::forget(self::MFA_DAY_COOKIE));
+    }
+
+    /** @return array{0: ?string, 1: bool} [username, isPendingLogin] */
+    private function mfaActor(Request $request): array
+    {
+        $pending = $this->pendingUsername($request);
+        if ($pending !== null) {
+            return [$pending, true];
+        }
+
+        $user = $this->currentUser->user($request);
+
+        return [is_string($user['username'] ?? null) ? $user['username'] : null, false];
+    }
+
     private function completeLogin(Request $request, string $username, array $profile, ?array $person, bool $checkMfa = true): JsonResponse
     {
         $user = $this->users->upsertFromLogin(
@@ -258,6 +338,7 @@ class AuthController extends Controller
         $messages = [
             'mfa_verify' => 'ยืนยันตัวตนด้วยแอป',
             'mfa_recovery_used' => 'ยืนยันตัวตนด้วยรหัสสำรอง',
+            'mfa_enabled' => 'ตั้งค่าแอปยืนยันตัวตน',
         ];
         app(\App\Services\Audit\AuditLogger::class)->record($action, 'auth', $username, $messages[$action] ?? $action, [], $username, null, ['result' => $result === 'success' ? 'success' : 'failed']);
     }
