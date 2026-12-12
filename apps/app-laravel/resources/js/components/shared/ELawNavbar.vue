@@ -44,25 +44,29 @@
             >
               จัดการกฏหมาย
             </v-btn>
+            <v-btn v-if="auth.mfa_enrolled" block class="mb-2 text-none" variant="outlined" prepend-icon="mdi-cellphone-key" data-testid="open-mfa-security" @click="securityOpen = true">ความปลอดภัยบัญชี</v-btn>
             <v-btn block variant="tonal" prepend-icon="mdi-logout" @click="logout">ออกจากระบบ</v-btn>
           </v-card>
         </v-menu>
         <v-btn v-else class="elaw-btn-login text-none" prepend-icon="mdi-login" variant="text" rounded="pill" @click="router.push('/login')">เข้าสู่ระบบ</v-btn>
+        <MfaSecurityDialog v-if="auth.isAuthenticated" v-model="securityOpen" />
       </div>
     </v-container>
   </v-app-bar>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import ActiveUnitMenu from './ActiveUnitMenu.vue';
+import MfaSecurityDialog from '../auth/MfaSecurityDialog.vue';
 import { useAuthStore } from '../../stores/authStore';
 import MainNav from './MainNav.vue';
 
 const emit = defineEmits<{ 'go-admin': [] }>();
 const router = useRouter();
 const auth = useAuthStore();
+const securityOpen = ref(false);
 const initial = computed(() => Array.from(auth.user?.name || auth.user?.username || '?')[0]);
 
 function logout(): void {

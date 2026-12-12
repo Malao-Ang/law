@@ -78,9 +78,9 @@
 import { computed, onMounted, ref } from 'vue';
 import type { ApiRequestError } from '../../api/client';
 import { useAuthStore } from '../../stores/authStore';
-import type { AuthMeResponse } from '../../types/auth';
+import type { AuthMeResponse, MfaSetupPayload } from '../../types/auth';
 
-const props = defineProps<{ mode: 'verify' | 'setup' }>();
+const props = defineProps<{ mode: 'verify' | 'setup'; initial?: MfaSetupPayload }>();
 const emit = defineEmits<{
   done: [payload: AuthMeResponse];
   restart: [message: string];
@@ -93,8 +93,8 @@ const loading = ref(false);
 const setupLoading = ref(false);
 const errorMessage = ref('');
 const useRecovery = ref(false);
-const secret = ref('');
-const qrSvg = ref('');
+const secret = ref(props.initial?.secret ?? '');
+const qrSvg = ref(props.initial?.qr_svg ?? '');
 const recoveryCodes = ref<string[]>([]);
 const copied = ref(false);
 const step = ref<'code' | 'recovery'>('code');
@@ -173,7 +173,7 @@ function finish(): void {
 }
 
 onMounted(() => {
-  if (props.mode === 'setup') void loadSetup();
+  if (props.mode === 'setup' && !props.initial) void loadSetup();
 });
 </script>
 

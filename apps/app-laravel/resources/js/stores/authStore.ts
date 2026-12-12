@@ -22,6 +22,7 @@ export const useAuthStore = defineStore('auth', () => {
   const user = ref<AuthUser | null>(null);
   const role = ref<AuthRole | null>(null);
   const authEnforced = ref(false);
+  const mfa_enrolled = ref(false);
   const loaded = ref(false);
   const canUpload = ref(false);
   const is_super_admin = ref(false);
@@ -85,6 +86,7 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = payload.user;
     role.value = payload.role;
     authEnforced.value = payload.auth_enforced;
+    mfa_enrolled.value = Boolean(payload.mfa_enrolled);
     canUpload.value = payload.can_upload;
     is_super_admin.value = Boolean(payload.is_super_admin);
     can_act_as_super_admin.value = Boolean(payload.can_act_as_super_admin);
@@ -349,5 +351,5 @@ export const useAuthStore = defineStore('auth', () => {
     return pendingReauth;
   });
 
-  return { selectUser, scopeRevision, can_act_as_super_admin, acting_mode, selectSuperAdmin, canViewAudit, canUpload, is_super_admin, memberships, active_unit, needs_unit_selection, canManageUnits, selectUnit, user, role, authEnforced, loaded, isAuthenticated, isAdminRole, roleLabel, fetchMe, login, acceptLogin, verifyMfa, startMfaSetup, enableMfa, completeResume, cancelResume, devLogin, logout, sessionWarning, reauthRequired, sessionExpiresAt, sessionIdleUntil, startSessionMonitoring, acknowledgeWarning, continueSession, resumeSession };
+  return { mfa_enrolled, selectUser, scopeRevision, can_act_as_super_admin, acting_mode, selectSuperAdmin, canViewAudit, canUpload, is_super_admin, memberships, active_unit, needs_unit_selection, canManageUnits, selectUnit, user, role, authEnforced, loaded, isAuthenticated, isAdminRole, roleLabel, fetchMe, login, acceptLogin, verifyMfa, startMfaSetup, enableMfa, completeResume, cancelResume, devLogin, logout, sessionWarning, reauthRequired, sessionExpiresAt, sessionIdleUntil, startSessionMonitoring, acknowledgeWarning, continueSession, resumeSession };
 });

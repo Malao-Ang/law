@@ -65,7 +65,7 @@
           <v-list v-if="detail.documents.length"><v-list-item v-for="document in detail.documents" :key="document.document_id" :to="`/documents/${encodeURIComponent(document.document_id)}/law-info`" :title="document.title || document.document_id" prepend-icon="mdi-file-document-outline" /></v-list>
           <p v-else class="text-medium-emphasis">ไม่มีเอกสารที่รับผิดชอบในขอบเขตที่ดูได้</p>
         </v-card-text>
-        <v-card-actions><v-btn v-if="canDisable" :color="detail?.user.is_disabled ? 'success' : 'error'" :disabled="saving || detailLoading" @click="toggleDisabled">{{ detail?.user.is_disabled ? 'เปิดการใช้งานผู้ใช้' : 'ปิดการใช้งานผู้ใช้' }}</v-btn><v-spacer /><v-btn variant="outlined" :disabled="saving" @click="closeDetail">ปิด</v-btn></v-card-actions>
+        <v-card-actions><v-btn v-if="canDisable" :color="detail?.user.is_disabled ? 'success' : 'error'" :disabled="saving || detailLoading" @click="toggleDisabled">{{ detail?.user.is_disabled ? 'เปิดการใช้งานผู้ใช้' : 'ปิดการใช้งานผู้ใช้' }}</v-btn><v-btn v-if="auth.is_super_admin && detail?.user.mfa_enrolled" variant="outlined" color="warning" class="ms-2" :disabled="saving || detailLoading" data-testid="reset-mfa" @click="resetMfa">รีเซ็ตแอปยืนยันตัวตน</v-btn><v-spacer /><v-btn variant="outlined" :disabled="saving" @click="closeDetail">ปิด</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
   </AppShell>
@@ -82,7 +82,7 @@ import { useAuthStore, ROLE_LABELS } from '../../stores/authStore';
 import { formatThaiDateTime } from '../../utils/thaiDate';
 import type { Membership, Unit, UnitAction, UnitRole } from '../../types/unit';
 import type { AuthRole } from '../../types/auth';
-interface ManagedUser { username: string; name: string | null; email?: string | null; position?: string | null; fac_name?: string | null; dep_name?: string | null; is_super_admin: boolean; is_disabled: boolean; last_login_at: string; memberships: Membership[]; }
+interface ManagedUser { username: string; name: string | null; email?: string | null; position?: string | null; fac_name?: string | null; dep_name?: string | null; is_super_admin: boolean; is_disabled: boolean; mfa_enrolled?: boolean; last_login_at: string; memberships: Membership[]; }
 interface UserPage { items: ManagedUser[]; units: Unit[]; total: number; page: number; per_page: number; last_page: number; }
 interface UserDetail { user: ManagedUser; documents: { document_id: string; title: string }[]; document_count: number; }
 const auth = useAuthStore();
@@ -174,6 +174,13 @@ async function removeMembership(m: Membership): Promise<void> {
   const target = username.value;
   if (!await confirm(`ถอดผู้ใช้ออกจาก ${m.unit_name || m.unit_code} หรือไม่`) || disposed || target !== username.value || saving.value || !auth.is_super_admin) return;
   saving.value = true; try { await jsonRequest(`/api/units/${encodeURIComponent(m.unit_code)}/members/${encodeURIComponent(username.value)}`, { method: 'DELETE' }); await loadDetail(m.unit_code); await load(); await auth.fetchMe(true); } catch (error) { await errorDialog(error); } finally { saving.value = false; }
+}
+async function resetMfa(): Promise<void> {
+  if (saving.value || detailLoading.value || !auth.is_super_admin || !detail.value) return;
+  const target = username.value;
+  if (!await confirm(`รีเซ็ตแอปยืนยันตัวตนของ ${detail.value.user.name || target} หรือไม่ ผู้ใช้ต้องตั้งค่าใหม่ในการเข้าสู่ระบบครั้งถัดไป`) || disposed || target !== username.value || saving.value) return;
+  saving.value = true;
+  try { await jsonRequest(`/api/users/${encodeURIComponent(target)}/mfa/reset`, { method: 'POST' }); await loadDetail(''); } catch (error) { await errorDialog(error); } finally { saving.value = false; }
 }
 async function toggleDisabled(): Promise<void> {
   if (saving.value || detailLoading.value || !canDisable.value || !detail.value) return;
