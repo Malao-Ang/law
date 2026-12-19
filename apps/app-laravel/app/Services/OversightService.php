@@ -35,6 +35,9 @@ final class OversightService
         12 => 'ธันวาคม',
     ];
 
+    /** Max months allowed in a custom compliance-trend range, to keep the chart readable. */
+    private const TREND_MAX_MONTHS = 36;
+
     public function __construct(
         private readonly MongoBlobStore $blob,
         private readonly EnforcementStatuses $enforcementStatuses,
@@ -163,6 +166,7 @@ final class OversightService
         }, $nextMonthItems);
 
         $today = $this->today();
+        $trendRange = $this->trendRange($request);
         $dueSoon = count(array_filter($records, function (array $row) use ($today): bool {
             if ($row['closed'] || $row['due_date'] === null) {
                 return false;
@@ -178,6 +182,11 @@ final class OversightService
             'as_of' => $today->toDateString(),
             'as_of_label' => $this->formatThai($today->toDateString()),
             'next_month_label' => $this->nextMonthLabel(),
+            'trend_range' => [
+                'from' => $trendRange[0]->format('Y-m'),
+                'to' => $trendRange[1]->format('Y-m'),
+                'max_to' => $today->copy()->startOfMonth()->format('Y-m'),
+            ],
             'kpis' => [
                 'tracked' => count($tracked),
                 'overdue' => $overdueCount,
@@ -187,13 +196,17 @@ final class OversightService
                 'next_month_count' => count($nextMonth),
                 'due_within_30_days' => $dueSoon,
             ],
-            'compliance_trend' => $this->complianceTrend($records),
+            'compliance_trend' => $this->complianceTrend($records, $trendRange),
             'overdue_by_age' => array_map(static fn (array $bucket): array => [
                 'key' => $bucket['key'],
                 'label' => $bucket['label'],
                 'count' => $overdueAgeCounts[$bucket['key']],
             ], self::OVERDUE_AGE_BUCKETS),
-            'by_status' => $this->countByStatus($records),
+            'by_status' => array_merge($this->countByStatus($records), [[
+                'key' => 'untracked',
+                'label' => 'ยังไม่เริ่มติดตาม',
+                'count' => count($records) - count($tracked),
+            ]]),
             'by_unit' => array_values($byUnit),
             'overdue_items' => array_slice($overdueItems, 0, 10),
             'next_month' => $nextMonth,
@@ -201,23 +214,64 @@ final class OversightService
     }
 
     /**
+     * Parses and clamps the optional `trend_from`/`trend_to` query params
+     * (YYYY-MM) for a custom compliance-trend window. Falls back to the
+     * default trailing-12-months window when absent or invalid.
+     *
+     * @return array{0: \Illuminate\Support\Carbon, 1: \Illuminate\Support\Carbon}
+     */
+    private function trendRange(?\Illuminate\Http\Request $request): array
+    {
+        $defaultEnd = $this->today()->copy()->startOfMonth();
+        $defaultStart = $defaultEnd->copy()->subMonthsNoOverflow(11);
+
+        $fromRaw = $request?->query('trend_from');
+        $toRaw = $request?->query('trend_to');
+        if (! is_string($fromRaw) || ! is_string($toRaw)) {
+            return [$defaultStart, $defaultEnd];
+        }
+
+        try {
+            $from = Carbon::createFromFormat('Y-m', $fromRaw)?->startOfMonth();
+            $to = Carbon::createFromFormat('Y-m', $toRaw)?->startOfMonth();
+        } catch (\Exception) {
+            return [$defaultStart, $defaultEnd];
+        }
+
+        if ($from === null || $to === null || $from->greaterThan($to)) {
+            return [$defaultStart, $defaultEnd];
+        }
+
+        if ($to->greaterThan($defaultEnd)) {
+            $to = $defaultEnd->copy();
+        }
+        if ($from->diffInMonths($to) + 1 > self::TREND_MAX_MONTHS) {
+            $from = $to->copy()->subMonthsNoOverflow(self::TREND_MAX_MONTHS - 1);
+        }
+
+        return [$from, $to];
+    }
+
+    /**
      * @param  array<int, array<string, mixed>>  $tracked
+     * @param  array{0: \Illuminate\Support\Carbon, 1: \Illuminate\Support\Carbon}|null  $range
      * @return array<int, array{month: string, label: string, on_time: int, late: int, overdue: int, rate: ?float}>
      */
-    private function complianceTrend(array $tracked): array
+    private function complianceTrend(array $tracked, ?array $range = null): array
     {
         $months = [];
-        $cursor = $this->today()->copy()->startOfMonth();
-        for ($i = 11; $i >= 0; $i--) {
-            $month = $cursor->copy()->subMonthsNoOverflow($i);
-            $key = $month->format('Y-m');
+        [$start, $end] = $range ?? [$this->today()->copy()->startOfMonth()->subMonthsNoOverflow(11), $this->today()->copy()->startOfMonth()];
+        $cursor = $start->copy();
+        while ($cursor->lessThanOrEqualTo($end)) {
+            $key = $cursor->format('Y-m');
             $months[$key] = [
                 'month' => $key,
-                'label' => (self::MONTHS[(int) $month->format('n')] ?? $month->format('n')).' '.($month->year + 543),
+                'label' => (self::MONTHS[(int) $cursor->format('n')] ?? $cursor->format('n')).' '.($cursor->year + 543),
                 'on_time' => 0,
                 'late' => 0,
                 'overdue' => 0,
             ];
+            $cursor->addMonthNoOverflow();
         }
 
         foreach ($tracked as $row) {
