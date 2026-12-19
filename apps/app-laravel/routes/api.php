@@ -36,6 +36,9 @@ Route::get('/lookups', LookupController::class);
 Route::get('/auth/config', [AuthController::class, 'config']);
 Route::post('/auth/dev-login', [AuthController::class, 'devLogin']);
 Route::post('/auth/login', [AuthController::class, 'login']);
+Route::post('/auth/mfa/verify', [AuthController::class, 'mfaVerify']);
+Route::post('/auth/mfa/setup', [AuthController::class, 'mfaSetup']);
+Route::post('/auth/mfa/enable', [AuthController::class, 'mfaEnable']);
 Route::get('/auth/me', [AuthController::class, 'me']);
 Route::post('/auth/logout', [AuthController::class, 'logout']);
 Route::post('/auth/active-unit', [AuthController::class, 'activeUnit']);
@@ -178,3 +181,4 @@ Route::prefix('public/documents/{documentId}')->middleware('doc.read')->group(fu
 Route::get('/users', [\App\Http\Controllers\Api\UserController::class, 'index']);
 Route::get('/users/{username}', [\App\Http\Controllers\Api\UserController::class, 'show']);
 Route::patch('/users/{username}/disabled', [\App\Http\Controllers\Api\UserController::class, 'disabled']);
+Route::post('/users/{username}/mfa/reset', [\App\Http\Controllers\Api\UserController::class, 'resetMfa']);

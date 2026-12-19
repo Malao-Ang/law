@@ -29,11 +29,13 @@ type ApiErrorPayload = {
   message?: string;
   error?: string;
   errors?: Record<string, string[]>;
+  restart?: boolean;
 };
 
 export type ApiRequestError = Error & {
   status?: number;
   errors?: Record<string, string[]>;
+  restart?: boolean;
 };
 
 export type SelectableOption = {
@@ -232,6 +234,7 @@ export async function jsonRequest<T>(input: RequestInfo, init?: RequestInit): Pr
     const error = new Error(firstValidationError ?? payload?.message ?? payload?.error ?? fallback) as ApiRequestError;
     error.status = response.status;
     error.errors = payload?.errors;
+    error.restart = payload?.restart === true;
 
     if (response.status === 403) {
       if (method === 'GET' && /^\/api\/(?:public\/)?documents\//.test(new URL(url, window.location.origin).pathname)) {

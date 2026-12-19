@@ -68,6 +68,15 @@
             </v-btn>
           </template>
 
+          <MfaChallenge
+            v-else-if="mfaMode"
+            :key="mfaMode"
+            :mode="mfaMode"
+            @done="onMfaDone"
+            @restart="onMfaRestart"
+            @cancel="mfaMode = null"
+          />
+
           <v-form v-else class="login-form" @submit.prevent="submit">
             <v-alert
               v-if="errorMessage"
@@ -156,9 +165,11 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { jsonRequest, type ApiRequestError } from '../../api/client';
+import MfaChallenge from '../../components/auth/MfaChallenge.vue';
 import ELawFooter from '../../components/shared/ELawFooter.vue';
 import ELawNavbar from '../../components/shared/ELawNavbar.vue';
 import { useAuthStore } from '../../stores/authStore';
+import type { AuthMeResponse } from '../../types/auth';
 
 const route = useRoute();
 const router = useRouter();
@@ -179,6 +190,7 @@ const password = ref('');
 const showPassword = ref(false);
 const loading = ref(false);
 const errorMessage = ref('');
+const mfaMode = ref<'verify' | 'setup' | null>(null);
 
 const redirectPath = computed(() => {
   const value = route.query.redirect;
@@ -216,13 +228,28 @@ async function submitDev(): Promise<void> {
   }
 }
 
+async function onMfaDone(payload: AuthMeResponse): Promise<void> {
+  auth.acceptLogin(payload);
+  mfaMode.value = null;
+  if (!auth.needs_unit_selection) await router.push(redirectPath.value);
+}
+
+function onMfaRestart(message: string): void {
+  mfaMode.value = null;
+  errorMessage.value = message;
+}
+
 async function submit(): Promise<void> {
   if (!canSubmit.value || loading.value) return;
   loading.value = true;
   errorMessage.value = '';
   try {
-    await auth.login(username.value.trim(), password.value);
+    const outcome = await auth.login(username.value.trim(), password.value);
     password.value = '';
+    if (outcome !== 'done') {
+      mfaMode.value = outcome === 'setup' ? 'setup' : 'verify';
+      return;
+    }
     if (!auth.needs_unit_selection) await router.push(redirectPath.value);
   } catch (error) {
     errorMessage.value = messageFor(error as ApiRequestError);

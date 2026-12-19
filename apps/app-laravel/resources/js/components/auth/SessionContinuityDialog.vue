@@ -6,7 +6,8 @@
         <template v-if="auth.reauthRequired">
           <p class="mb-4">งานบนหน้านี้ยังอยู่ กรุณาเข้าสู่ระบบด้วยบัญชีเดิมเพื่อทำต่อ</p>
           <v-alert v-if="errorMessage" type="error" variant="tonal" class="mb-4">{{ errorMessage }}</v-alert>
-          <v-form @submit.prevent="submit">
+          <MfaChallenge v-if="mfaMode" :key="mfaMode" :mode="mfaMode" @done="onMfaDone" @restart="onMfaRestart" @cancel="cancelMfa" />
+          <v-form v-else @submit.prevent="submit">
             <v-text-field :model-value="auth.user?.username" label="ชื่อผู้ใช้" variant="outlined" readonly autocomplete="username" class="mb-4" />
             <v-text-field v-model="password" label="รหัสผ่าน" type="password" variant="outlined" autocomplete="current-password" :disabled="loading" autofocus class="mb-2" />
             <div class="d-flex justify-end ga-2 mt-2">
@@ -29,11 +30,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useAuthStore } from '../../stores/authStore';
+import type { AuthMeResponse } from '../../types/auth';
+import MfaChallenge from './MfaChallenge.vue';
 
 const auth = useAuthStore();
 const password = ref('');
 const loading = ref(false);
 const errorMessage = ref('');
+const mfaMode = ref<'verify' | 'setup' | null>(null);
 const absoluteLimit = computed(() => auth.sessionExpiresAt <= auth.sessionIdleUntil);
 
 async function continueWorking(): Promise<void> {
@@ -48,12 +52,38 @@ async function submit(): Promise<void> {
   loading.value = true;
   errorMessage.value = '';
   try {
-    await auth.resumeSession(auth.user.username, password.value);
+    const outcome = await auth.resumeSession(auth.user.username, password.value);
     password.value = '';
+    if (outcome !== 'done') mfaMode.value = outcome === 'setup' ? 'setup' : 'verify';
   } catch (error) {
     errorMessage.value = error instanceof Error && /[ก-๙]/.test(error.message) ? error.message : 'เข้าสู่ระบบไม่สำเร็จ กรุณาตรวจสอบรหัสผ่านแล้วลองใหม่';
   } finally {
     loading.value = false;
   }
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error && /[ก-๙]/.test(error.message) ? error.message : 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่';
+}
+
+async function onMfaDone(payload: AuthMeResponse): Promise<void> {
+  try {
+    await auth.completeResume(payload);
+    mfaMode.value = null;
+  } catch (error) {
+    mfaMode.value = null;
+    errorMessage.value = describe(error);
+  }
+}
+
+function onMfaRestart(message: string): void {
+  auth.cancelResume();
+  mfaMode.value = null;
+  errorMessage.value = message;
+}
+
+function cancelMfa(): void {
+  auth.cancelResume();
+  mfaMode.value = null;
 }
 </script>

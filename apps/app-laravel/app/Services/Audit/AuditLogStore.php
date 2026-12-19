@@ -13,6 +13,8 @@ final class AuditLogStore
         'update' => 'แก้ไข',
         'delete' => 'ลบ',
         'login' => 'เข้าสู่ระบบ', 'logout' => 'ออกจากระบบ', 'login_failed' => 'เข้าสู่ระบบไม่สำเร็จ',
+        'mfa_verify' => 'ยืนยันตัวตนด้วยแอป', 'mfa_recovery_used' => 'ยืนยันตัวตนด้วยรหัสสำรอง',
+        'mfa_enabled' => 'ตั้งค่าแอปยืนยันตัวตน', 'mfa_reset' => 'รีเซ็ตแอปยืนยันตัวตน',
         'role_switch' => 'เลือกบทบาทการใช้งาน',
         'view' => 'เปิดดู', 'upload' => 'อัปโหลด', 'publish' => 'เผยแพร่', 'unpublish' => 'ยกเลิกเผยแพร่',
         'export' => 'ส่งออก', 'esign_send' => 'ส่งลงนาม', 'esign_cancel' => 'ยกเลิกลงนาม',

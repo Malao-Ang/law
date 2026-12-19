@@ -19,6 +19,14 @@ return [
         explode(',', (string) env('SUPER_ADMIN_USERNAMES', '')),
     ))),
 
+    /** Require an authenticator-app code (TOTP) after the LDAP password. */
+    'mfa_enforced' => filter_var(env('MFA_ENFORCED', false), FILTER_VALIDATE_BOOLEAN),
+
+    'mfa_issuer' => env('MFA_ISSUER', 'LAWSPACE'),
+
+    'mfa_max_attempts' => 5,
+    'mfa_decay_seconds' => 300,
+
     'login_max_attempts' => 5,
     'login_decay_seconds' => 60,
 
