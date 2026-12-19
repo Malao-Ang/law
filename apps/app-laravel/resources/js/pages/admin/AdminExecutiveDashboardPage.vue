@@ -18,6 +18,7 @@
           <div class="text-body-2 text-medium-emphasis mb-1">เกินกำหนด</div>
           <div class="text-h4 font-weight-bold" :class="data.kpis.overdue > 0 ? 'text-error' : ''">{{ data.kpis.overdue }}</div>
           <div class="text-caption text-medium-emphasis">รายการ</div>
+          <div class="text-caption text-medium-emphasis mt-2">งานที่ยังไม่เสร็จและเลยวันครบกำหนดแล้ว ควรแจ้งเตือนผู้ดูแลทันที</div>
         </v-card>
       </v-col>
       <v-col cols="12" sm="6" md="3">
@@ -27,6 +28,7 @@
           <div class="text-caption text-medium-emphasis">
             ทันกำหนด {{ data.kpis.on_time }} / ล่าช้า {{ data.kpis.late }} / ค้างเกินกำหนด {{ data.kpis.overdue }}
           </div>
+          <div class="text-caption text-medium-emphasis mt-2">สัดส่วนงานที่เสร็จทันกำหนด จากงานที่รู้ผลแล้วทั้งหมด (ทันกำหนด + ล่าช้า + ค้างเกินกำหนด) ยิ่งสูงยิ่งดี</div>
         </v-card>
       </v-col>
       <v-col cols="12" sm="6" md="3">
@@ -34,6 +36,7 @@
           <div class="text-body-2 text-medium-emphasis mb-1">ต้องดำเนินการเดือน{{ data.next_month_label }}</div>
           <div class="text-h4 font-weight-bold">{{ data.kpis.next_month_count }}</div>
           <div class="text-caption text-medium-emphasis">รายการ</div>
+          <div class="text-caption text-medium-emphasis mt-2">งานที่มีวันครบกำหนดตกในเดือนปฏิทินถัดไป ใช้วางแผนล่วงหน้า</div>
         </v-card>
       </v-col>
       <v-col cols="12" sm="6" md="3">
@@ -41,6 +44,7 @@
           <div class="text-body-2 text-medium-emphasis mb-1">ครบกำหนดใน 30 วัน</div>
           <div class="text-h4 font-weight-bold">{{ data.kpis.due_within_30_days }}</div>
           <div class="text-caption text-medium-emphasis">รายการ</div>
+          <div class="text-caption text-medium-emphasis mt-2">งานที่ยังไม่เสร็จและจะครบกำหนดภายใน 30 วันนับจากวันนี้ ใช้เร่งรัดงานที่ใกล้ถึงกำหนด</div>
         </v-card>
       </v-col>
     </v-row>
@@ -110,27 +114,38 @@
     <v-row v-if="data" class="mb-2">
       <v-col cols="12" md="6">
         <v-card border rounded="lg" class="pa-4 h-100">
-          <div class="text-subtitle-1 font-weight-bold mb-2">แนวโน้มอัตราปฏิบัติตามกรอบเวลา (12 เดือน)</div>
+          <div class="text-subtitle-1 font-weight-bold mb-1">แนวโน้มอัตราปฏิบัติตามกรอบเวลา</div>
+          <div class="text-caption text-medium-emphasis mb-3">เส้นแสดง % งานที่เสร็จทันกำหนดในแต่ละเดือน (นับตามเดือนที่เผยแพร่จริง หรือเดือนที่ครบกำหนดสำหรับงานที่ยังค้าง)</div>
+          <div class="d-flex ga-2 mb-2">
+            <v-text-field v-model="trendFrom" type="month" label="ตั้งแต่เดือน" density="compact" variant="outlined" hide-details :max="trendTo || data.trend_range.max_to" />
+            <v-text-field v-model="trendTo" type="month" label="ถึงเดือน" density="compact" variant="outlined" hide-details :min="trendFrom" :max="data.trend_range.max_to" />
+            <v-btn class="text-none" variant="tonal" :disabled="!trendFrom || !trendTo" @click="load">ดูช่วงนี้</v-btn>
+            <v-btn class="text-none" variant="text" @click="resetTrend">ล้าง</v-btn>
+          </div>
+          <div class="text-caption text-medium-emphasis mb-1">เลือกได้สูงสุด 36 เดือน ไม่เลือก = 12 เดือนย้อนหลัง</div>
           <ApexChart type="line" height="260" :options="trendOptions" :series="trendSeries" />
         </v-card>
       </v-col>
       <v-col cols="12" md="6">
         <v-card border rounded="lg" class="pa-4 h-100">
-          <div class="text-subtitle-1 font-weight-bold mb-2">สัดส่วนตามสถานะ</div>
+          <div class="text-subtitle-1 font-weight-bold mb-1">สัดส่วนตามสถานะ</div>
+          <div class="text-caption text-medium-emphasis mb-3">จำนวนเอกสารทั้งหมดแยกตามสถานะงานกำกับดูแล (ยกร่าง / เสนอพิจารณา / อนุมัติ / ประกาศแล้ว / ยกเลิก) และ "ยังไม่เริ่มติดตาม" สำหรับเอกสารที่ยังไม่ได้ตั้งค่าติดตาม</div>
           <ApexChart v-if="statusTotal > 0" type="donut" height="260" :options="statusOptions" :series="statusSeries" />
           <p v-else class="text-medium-emphasis text-center pa-6">ไม่มีข้อมูล</p>
         </v-card>
       </v-col>
       <v-col cols="12" :md="data.by_unit ? 6 : 12">
         <v-card border rounded="lg" class="pa-4 h-100">
-          <div class="text-subtitle-1 font-weight-bold mb-2">จำนวนที่เกินกำหนดแยกตามช่วงอายุ</div>
+          <div class="text-subtitle-1 font-weight-bold mb-1">จำนวนที่เกินกำหนดแยกตามช่วงอายุ</div>
+          <div class="text-caption text-medium-emphasis mb-3">แยกงานที่เกินกำหนดตามจำนวนวันที่เลยกำหนด เพื่อดูว่างานค้างนานแค่ไหน ยิ่งเกินนานยิ่งควรเร่งแก้</div>
           <ApexChart v-if="ageTotal > 0" type="bar" height="240" :options="ageOptions" :series="ageSeries" />
           <p v-else class="text-medium-emphasis text-center pa-6">ไม่มีรายการเกินกำหนด</p>
         </v-card>
       </v-col>
       <v-col v-if="data.by_unit" cols="12" md="6">
         <v-card border rounded="lg" class="pa-4 h-100">
-          <div class="text-subtitle-1 font-weight-bold mb-2">จำนวนที่เกินกำหนดแยกตามหน่วยงาน</div>
+          <div class="text-subtitle-1 font-weight-bold mb-1">จำนวนที่เกินกำหนดแยกตามหน่วยงาน</div>
+          <div class="text-caption text-medium-emphasis mb-3">เปรียบเทียบจำนวนงานที่เกินกำหนดของแต่ละหน่วยงานเจ้าของเอกสาร เพื่อดูว่าหน่วยงานใดควรได้รับการแจ้งเตือน (เห็นเฉพาะ Super Admin)</div>
           <ApexChart v-if="unitTotal > 0" type="bar" height="240" :options="unitOptions" :series="unitSeries" />
           <p v-else class="text-medium-emphasis text-center pa-6">ไม่มีหน่วยงานที่เกินกำหนด</p>
         </v-card>
@@ -164,6 +179,7 @@ interface ExecutiveDashboard {
   as_of: string;
   as_of_label: string;
   next_month_label: string;
+  trend_range: { from: string; to: string; max_to: string };
   kpis: {
     tracked: number; overdue: number; on_time: number; late: number;
     compliance_rate: number | null; next_month_count: number; due_within_30_days: number;
@@ -185,16 +201,28 @@ const complianceLabel = computed(() => {
   return rate === null || rate === undefined ? 'ยังไม่มีข้อมูล' : `${rate}%`;
 });
 
+const trendFrom = ref('');
+const trendTo = ref('');
+
 async function load(): Promise<void> {
   loading.value = true;
   errorMessage.value = '';
   try {
-    data.value = await jsonRequest<ExecutiveDashboard>('/api/dashboard/executive');
+    const query = trendFrom.value && trendTo.value
+      ? `?trend_from=${encodeURIComponent(trendFrom.value)}&trend_to=${encodeURIComponent(trendTo.value)}`
+      : '';
+    data.value = await jsonRequest<ExecutiveDashboard>(`/api/dashboard/executive${query}`);
   } catch (error) {
     errorMessage.value = error instanceof Error && /[ก-๙]/.test(error.message) ? error.message : 'โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่';
   } finally {
     loading.value = false;
   }
+}
+
+function resetTrend(): void {
+  trendFrom.value = '';
+  trendTo.value = '';
+  void load();
 }
 
 onMounted(load);
