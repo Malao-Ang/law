@@ -189,6 +189,7 @@ const defaultNavGroups: NavGroup[] = [
     label: 'เมนูหลัก',
     items: [
       { label: 'หน้าแรก', icon: 'mdi-home-outline', to: '/admin' },
+      { label: 'แดชบอร์ดผู้บริหาร', icon: 'mdi-chart-box-outline', to: '/admin/executive-dashboard' },
       { label: 'จัดการตัวบทกฎหมาย', icon: 'mdi-file-document-multiple-outline', to: '/admin/laws' },
     ],
   },
@@ -243,7 +244,7 @@ const defaultNavGroups: NavGroup[] = [
 
 const resolvedNavGroups = computed(() => (props.navGroups ?? defaultNavGroups).map((group) => ({
   ...group,
-  items: group.items.filter((item) => (!['/admin/units', '/admin/users'].includes(item.to ?? '') || auth.canManageUnits) && (item.to !== '/admin/audit-logs' || auth.canViewAudit)),
+  items: group.items.filter((item) => (!['/admin/units', '/admin/users'].includes(item.to ?? '') || auth.canManageUnits) && (item.to !== '/admin/audit-logs' || auth.canViewAudit) && (item.to !== '/admin/executive-dashboard' || auth.canViewExecutive)),
 })).filter(group => group.items.length > 0));
 
 function isActive(item: NavItem): boolean {
