@@ -9,6 +9,7 @@ const AdminDashboardPage = () => import('../pages/admin/AdminDashboardPage.vue')
 const AdminLawListPage = () => import('../pages/admin/AdminLawListPage.vue');
 const AdminUploadPage = () => import('../pages/admin/AdminUploadPage.vue');
 const AdminReportPage = () => import('../pages/admin/AdminReportPage.vue');
+const AdminExecutiveDashboardPage = () => import('../pages/admin/AdminExecutiveDashboardPage.vue');
 const AdminOversightPage = () => import('../pages/admin/AdminOversightPage.vue');
 const AdminOversightMailPage = () => import('../pages/admin/AdminOversightMailPage.vue');
 const AdminCommentsPage = () => import('../pages/admin/AdminCommentsPage.vue');
@@ -53,6 +54,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/admin/units/:code', name: 'admin-unit-members', component: () => import('../pages/admin/UnitMembersPage.vue'), meta: { bareLayout: true } },
   { path: '/admin/units', name: 'admin-units', component: () => import('../pages/admin/UnitsPage.vue'), meta: { bareLayout: true } },
   { path: '/admin', name: 'admin', component: AdminDashboardPage, meta: { bareLayout: true } },
+  { path: '/admin/executive-dashboard', name: 'admin-executive-dashboard', component: AdminExecutiveDashboardPage, meta: { bareLayout: true } },
   { path: '/admin/laws', name: 'admin-laws', component: AdminLawListPage, meta: { bareLayout: true } },
   { path: '/admin/reports', name: 'admin-reports', component: AdminReportPage, meta: { bareLayout: true } },
   { path: '/admin/oversight', name: 'admin-oversight', component: AdminOversightPage, meta: { bareLayout: true } },
@@ -122,6 +124,11 @@ router.beforeEach(async (to) => {
   if (to.path === '/admin/audit-logs') {
     if (!auth.isAuthenticated) return { path: '/login', query: { redirect: to.fullPath } };
     return auth.canViewAudit ? true : { path: auth.isAdminRole ? '/admin' : '/' };
+  }
+
+  if (to.path === '/admin/executive-dashboard') {
+    if (!auth.isAuthenticated) return { path: '/login', query: { redirect: to.fullPath } };
+    return auth.canViewExecutive ? true : { path: auth.isAdminRole ? '/admin' : '/' };
   }
 
   if (auth.acting_mode === 'user' && (to.path.startsWith('/admin') || to.path.startsWith('/documents'))) return { path: '/' };

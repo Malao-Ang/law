@@ -33,6 +33,7 @@ export const useAuthStore = defineStore('auth', () => {
   const canViewAudit = computed(() => is_super_admin.value || role.value === 'inner_admin');
   const scopeRevision = ref(0);
   const canManageUnits = computed(() => is_super_admin.value || ['inner_admin', 'outer_admin'].includes(role.value ?? ''));
+  const canViewExecutive = computed(() => is_super_admin.value || ['inner_admin', 'outer_admin'].includes(role.value ?? ''));
   let pendingFetch: Promise<void> | null = null;
   const reauthRequired = ref(false);
   const sessionWarning = ref(false);
@@ -299,5 +300,5 @@ export const useAuthStore = defineStore('auth', () => {
     return pendingReauth;
   });
 
-  return { selectUser, scopeRevision, can_act_as_super_admin, acting_mode, selectSuperAdmin, canViewAudit, canUpload, is_super_admin, memberships, active_unit, needs_unit_selection, canManageUnits, selectUnit, user, role, authEnforced, loaded, isAuthenticated, isAdminRole, roleLabel, fetchMe, login, devLogin, logout, sessionWarning, reauthRequired, sessionExpiresAt, sessionIdleUntil, startSessionMonitoring, acknowledgeWarning, continueSession, resumeSession };
+  return { selectUser, scopeRevision, can_act_as_super_admin, acting_mode, selectSuperAdmin, canViewAudit, canUpload, is_super_admin, memberships, active_unit, needs_unit_selection, canManageUnits, canViewExecutive, selectUnit, user, role, authEnforced, loaded, isAuthenticated, isAdminRole, roleLabel, fetchMe, login, devLogin, logout, sessionWarning, reauthRequired, sessionExpiresAt, sessionIdleUntil, startSessionMonitoring, acknowledgeWarning, continueSession, resumeSession };
 });
