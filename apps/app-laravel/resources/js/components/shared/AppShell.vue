@@ -189,7 +189,7 @@ const defaultNavGroups: NavGroup[] = [
     label: 'เมนูหลัก',
     items: [
       { label: 'หน้าแรก', icon: 'mdi-home-outline', to: '/admin' },
-      { label: 'แดชบอร์ดผู้บริหาร', icon: 'mdi-chart-box-outline', to: '/admin/executive-dashboard' },
+      { label: 'แดชบอร์ด', icon: 'mdi-chart-box-outline', to: '/admin/executive-dashboard' },
       { label: 'จัดการตัวบทกฎหมาย', icon: 'mdi-file-document-multiple-outline', to: '/admin/laws' },
     ],
   },
