@@ -50,36 +50,6 @@
       จึงต่างจากหน้า "ติดตามกำกับดูแล" ที่นับเฉพาะเอกสารที่เผยแพร่แล้ว
     </v-alert>
 
-    <v-row v-if="data" class="mb-2">
-      <v-col cols="12" md="6">
-        <v-card border rounded="lg" class="pa-4 h-100">
-          <div class="text-subtitle-1 font-weight-bold mb-2">แนวโน้มอัตราปฏิบัติตามกรอบเวลา (12 เดือน)</div>
-          <ApexChart type="line" height="260" :options="trendOptions" :series="trendSeries" />
-        </v-card>
-      </v-col>
-      <v-col cols="12" md="6">
-        <v-card border rounded="lg" class="pa-4 h-100">
-          <div class="text-subtitle-1 font-weight-bold mb-2">สัดส่วนตามสถานะ</div>
-          <ApexChart v-if="statusTotal > 0" type="donut" height="260" :options="statusOptions" :series="statusSeries" />
-          <p v-else class="text-medium-emphasis text-center pa-6">ไม่มีข้อมูล</p>
-        </v-card>
-      </v-col>
-      <v-col cols="12" :md="data.by_unit ? 6 : 12">
-        <v-card border rounded="lg" class="pa-4 h-100">
-          <div class="text-subtitle-1 font-weight-bold mb-2">จำนวนที่เกินกำหนดแยกตามช่วงอายุ</div>
-          <ApexChart v-if="ageTotal > 0" type="bar" height="240" :options="ageOptions" :series="ageSeries" />
-          <p v-else class="text-medium-emphasis text-center pa-6">ไม่มีรายการเกินกำหนด</p>
-        </v-card>
-      </v-col>
-      <v-col v-if="data.by_unit" cols="12" md="6">
-        <v-card border rounded="lg" class="pa-4 h-100">
-          <div class="text-subtitle-1 font-weight-bold mb-2">จำนวนที่เกินกำหนดแยกตามหน่วยงาน</div>
-          <ApexChart v-if="unitTotal > 0" type="bar" height="240" :options="unitOptions" :series="unitSeries" />
-          <p v-else class="text-medium-emphasis text-center pa-6">ไม่มีหน่วยงานที่เกินกำหนด</p>
-        </v-card>
-      </v-col>
-    </v-row>
-
     <v-row>
       <v-col cols="12" md="6">
         <v-card border rounded="lg" class="pa-4 h-100">
@@ -133,6 +103,36 @@
             </tbody>
           </v-table>
           <p v-else class="text-medium-emphasis">ไม่มีรายการในเดือนถัดไป</p>
+        </v-card>
+      </v-col>
+    </v-row>
+
+    <v-row v-if="data" class="mb-2">
+      <v-col cols="12" md="6">
+        <v-card border rounded="lg" class="pa-4 h-100">
+          <div class="text-subtitle-1 font-weight-bold mb-2">แนวโน้มอัตราปฏิบัติตามกรอบเวลา (12 เดือน)</div>
+          <ApexChart type="line" height="260" :options="trendOptions" :series="trendSeries" />
+        </v-card>
+      </v-col>
+      <v-col cols="12" md="6">
+        <v-card border rounded="lg" class="pa-4 h-100">
+          <div class="text-subtitle-1 font-weight-bold mb-2">สัดส่วนตามสถานะ</div>
+          <ApexChart v-if="statusTotal > 0" type="donut" height="260" :options="statusOptions" :series="statusSeries" />
+          <p v-else class="text-medium-emphasis text-center pa-6">ไม่มีข้อมูล</p>
+        </v-card>
+      </v-col>
+      <v-col cols="12" :md="data.by_unit ? 6 : 12">
+        <v-card border rounded="lg" class="pa-4 h-100">
+          <div class="text-subtitle-1 font-weight-bold mb-2">จำนวนที่เกินกำหนดแยกตามช่วงอายุ</div>
+          <ApexChart v-if="ageTotal > 0" type="bar" height="240" :options="ageOptions" :series="ageSeries" />
+          <p v-else class="text-medium-emphasis text-center pa-6">ไม่มีรายการเกินกำหนด</p>
+        </v-card>
+      </v-col>
+      <v-col v-if="data.by_unit" cols="12" md="6">
+        <v-card border rounded="lg" class="pa-4 h-100">
+          <div class="text-subtitle-1 font-weight-bold mb-2">จำนวนที่เกินกำหนดแยกตามหน่วยงาน</div>
+          <ApexChart v-if="unitTotal > 0" type="bar" height="240" :options="unitOptions" :series="unitSeries" />
+          <p v-else class="text-medium-emphasis text-center pa-6">ไม่มีหน่วยงานที่เกินกำหนด</p>
         </v-card>
       </v-col>
     </v-row>
