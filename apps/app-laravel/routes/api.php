@@ -62,6 +62,7 @@ Route::get('/users/search', \App\Http\Controllers\Api\UserSearchController::clas
 
 Route::get('/reports/summary', [ReportController::class, 'summary']);
 Route::get('/oversight/summary', [OversightController::class, 'summary'])->middleware('auth.session');
+Route::get('/dashboard/executive', [\App\Http\Controllers\Api\ExecutiveDashboardController::class, 'summary'])->middleware('auth.session');
 Route::get('/oversight/mail', [OversightMailController::class, 'show'])->middleware('auth.session');
 Route::put('/oversight/mail', [OversightMailController::class, 'update'])->middleware('auth.session');
 Route::post('/oversight/mail/send', [OversightMailController::class, 'send'])->middleware('auth.session');
