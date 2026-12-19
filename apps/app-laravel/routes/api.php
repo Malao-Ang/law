@@ -36,6 +36,9 @@ Route::get('/lookups', LookupController::class);
 Route::get('/auth/config', [AuthController::class, 'config']);
 Route::post('/auth/dev-login', [AuthController::class, 'devLogin']);
 Route::post('/auth/login', [AuthController::class, 'login']);
+Route::post('/auth/mfa/verify', [AuthController::class, 'mfaVerify']);
+Route::post('/auth/mfa/setup', [AuthController::class, 'mfaSetup']);
+Route::post('/auth/mfa/enable', [AuthController::class, 'mfaEnable']);
 Route::get('/auth/me', [AuthController::class, 'me']);
 Route::post('/auth/logout', [AuthController::class, 'logout']);
 Route::post('/auth/active-unit', [AuthController::class, 'activeUnit']);
@@ -62,6 +65,7 @@ Route::get('/users/search', \App\Http\Controllers\Api\UserSearchController::clas
 
 Route::get('/reports/summary', [ReportController::class, 'summary']);
 Route::get('/oversight/summary', [OversightController::class, 'summary'])->middleware('auth.session');
+Route::get('/dashboard/executive', [\App\Http\Controllers\Api\ExecutiveDashboardController::class, 'summary'])->middleware('auth.session');
 Route::get('/oversight/mail', [OversightMailController::class, 'show'])->middleware('auth.session');
 Route::put('/oversight/mail', [OversightMailController::class, 'update'])->middleware('auth.session');
 Route::post('/oversight/mail/send', [OversightMailController::class, 'send'])->middleware('auth.session');
@@ -178,3 +182,4 @@ Route::prefix('public/documents/{documentId}')->middleware('doc.read')->group(fu
 Route::get('/users', [\App\Http\Controllers\Api\UserController::class, 'index']);
 Route::get('/users/{username}', [\App\Http\Controllers\Api\UserController::class, 'show']);
 Route::patch('/users/{username}/disabled', [\App\Http\Controllers\Api\UserController::class, 'disabled']);
+Route::post('/users/{username}/mfa/reset', [\App\Http\Controllers\Api\UserController::class, 'resetMfa']);

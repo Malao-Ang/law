@@ -181,6 +181,7 @@
 <script setup lang="ts">
 import { tableValue, isEmptyTableValue } from '../../utils/tableValue';
 import { computed, onMounted, reactive, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { fetchOversightSummary, saveOversight, sendOversightMail } from '../../api/client';
 import AppShell from '../../components/shared/AppShell.vue';
 import { useSnackbarStore } from '../../stores/snackbarStore';
@@ -204,6 +205,10 @@ const dialog = ref(false);
 const saving = ref(false);
 const formError = ref('');
 const listFilter = ref<'all' | 'overdue' | 'next'>('all');
+const route = useRoute();
+if (route.query.filter === 'overdue' || route.query.filter === 'next') {
+  listFilter.value = route.query.filter;
+}
 const sendConfirmOpen = ref(false);
 const sendTarget = ref<OversightItem | null>(null);
 const sendingId = ref<string | null>(null);

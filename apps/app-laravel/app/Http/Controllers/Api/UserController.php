@@ -14,7 +14,7 @@ use Illuminate\Http\Request;
 class UserController extends Controller
 {
     public function __construct(private readonly CurrentUser $current, private readonly MongoUserStore $users,
-        private readonly UnitStore $units, private readonly DocumentAccess $access, private readonly ReviewStore $documents) {}
+        private readonly UnitStore $units, private readonly DocumentAccess $access, private readonly ReviewStore $documents, private readonly \App\Services\Auth\MfaService $mfa) {}
 
     private function scope(Request $request): ?string
     {
@@ -33,6 +33,7 @@ class UserController extends Controller
         $profile['is_super_admin'] = (bool) ($user['is_super_admin'] ?? false)
             || in_array($user['username'], (array) config('auth_ldap.super_admins', []), true);
         $profile['is_disabled'] = (bool) ($user['is_disabled'] ?? false);
+        $profile['mfa_enrolled'] = $this->mfa->enrolled($user);
         $profile['memberships'] = array_values(array_map(function ($membership) {
             $membership['unit_name'] = $this->units->find($membership['unit_code'])['name'] ?? $membership['unit_code'];
             $membership['actions'] = MongoUserStore::effectiveActions($membership);
@@ -115,5 +116,17 @@ class UserController extends Controller
         ]);
         $user = $this->users->setDisabled($actor, $username, (bool) $input['is_disabled']);
         return response()->json(['user' => $this->summary($user, null)]);
+    }
+
+    public function resetMfa(Request $request, string $username): JsonResponse
+    {
+        $this->scope($request);
+        $actor = $this->current->user($request);
+        abort_unless($actor['is_super_admin'] ?? false, 403, 'เฉพาะ Super Admin เท่านั้นที่รีเซ็ตแอปยืนยันตัวตนได้');
+        $user = $this->findVisible($username, null);
+        $this->mfa->reset($user['username']);
+        app(\App\Services\Audit\AuditLogger::class)->record('mfa_reset', 'user', $user['username'], 'รีเซ็ตแอปยืนยันตัวตน', [], $user['username']);
+
+        return response()->json(['user' => $this->summary($this->users->find($user['username']) ?? $user, null)]);
     }
 }

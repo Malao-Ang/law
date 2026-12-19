@@ -30,6 +30,22 @@ export interface AuthMeResponse {
   needs_unit_selection: boolean;
   can_upload: boolean;
   auth_enforced: boolean;
+  mfa_enrolled?: boolean;
   session_expires_at: number;
   session_idle_expires_at: number;
 }
+
+/** Login answer when the password was accepted but a second factor is still needed. */
+export interface MfaChallenge {
+  mfa_required: boolean;
+  mfa_setup_required: boolean;
+}
+
+export type LoginOutcome = 'done' | 'mfa' | 'setup';
+
+export interface MfaSetupPayload {
+  secret: string;
+  qr_svg: string;
+}
+
+export type MfaEnableResponse = Partial<AuthMeResponse> & { recovery_codes: string[] };
