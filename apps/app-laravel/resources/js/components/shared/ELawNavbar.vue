@@ -61,6 +61,7 @@ import { useRouter } from 'vue-router';
 import ActiveUnitMenu from './ActiveUnitMenu.vue';
 import MfaSecurityDialog from '../auth/MfaSecurityDialog.vue';
 import { useAuthStore } from '../../stores/authStore';
+import { confirmLogout } from '../../utils/confirmLogout';
 import MainNav from './MainNav.vue';
 
 const emit = defineEmits<{ 'go-admin': [] }>();
@@ -69,8 +70,8 @@ const auth = useAuthStore();
 const securityOpen = ref(false);
 const initial = computed(() => Array.from(auth.user?.name || auth.user?.username || '?')[0]);
 
-function logout(): void {
-  void auth.logout('/');
+async function logout(): Promise<void> {
+  if (await confirmLogout()) await auth.logout('/');
 }
 </script>
 
