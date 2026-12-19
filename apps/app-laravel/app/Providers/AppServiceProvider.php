@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Services\Audit\AuditLogStore;
 use App\Services\Auth\MembershipAuditLog;
+use App\Services\Auth\MfaService;
 use App\Services\Auth\MongoUserStore;
 use App\Services\LawCommentStore;
 use App\Services\DocumentExportService;
@@ -97,6 +98,10 @@ class AppServiceProvider extends ServiceProvider
         });
 
         $this->app->when(MongoUserStore::class)
+            ->needs(MongoBlobStore::class)
+            ->give(fn (): MongoBlobStore => $this->app->make('mongo.blob.users'));
+
+        $this->app->when(MfaService::class)
             ->needs(MongoBlobStore::class)
             ->give(fn (): MongoBlobStore => $this->app->make('mongo.blob.users'));
 
