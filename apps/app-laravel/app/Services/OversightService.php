@@ -103,7 +103,7 @@ final class OversightService
         $overdueItems = [];
         $byUnit = [];
 
-        foreach ($tracked as $row) {
+        foreach ($records as $row) {
             $unitCode = is_string($row['owner_unit_code'] ?? null) ? $row['owner_unit_code'] : null;
             $unitName = $unitCode !== null ? ($this->units->find($unitCode)['name'] ?? $unitCode) : 'ไม่ระบุหน่วยงาน';
             $unitKey = $unitCode ?? '_unassigned';
@@ -163,7 +163,7 @@ final class OversightService
         }, $nextMonthItems);
 
         $today = $this->today();
-        $dueSoon = count(array_filter($tracked, function (array $row) use ($today): bool {
+        $dueSoon = count(array_filter($records, function (array $row) use ($today): bool {
             if ($row['closed'] || $row['due_date'] === null) {
                 return false;
             }
@@ -187,13 +187,13 @@ final class OversightService
                 'next_month_count' => count($nextMonth),
                 'due_within_30_days' => $dueSoon,
             ],
-            'compliance_trend' => $this->complianceTrend($tracked),
+            'compliance_trend' => $this->complianceTrend($records),
             'overdue_by_age' => array_map(static fn (array $bucket): array => [
                 'key' => $bucket['key'],
                 'label' => $bucket['label'],
                 'count' => $overdueAgeCounts[$bucket['key']],
             ], self::OVERDUE_AGE_BUCKETS),
-            'by_status' => $this->countByStatus($tracked),
+            'by_status' => $this->countByStatus($records),
             'by_unit' => array_values($byUnit),
             'overdue_items' => array_slice($overdueItems, 0, 10),
             'next_month' => $nextMonth,
