@@ -81,7 +81,7 @@
           class="flex-shrink-0"
           title="ออกจากระบบ"
           data-testid="shell-logout"
-          @click="auth.logout()"
+          @click="logout"
         />
       </div>
     </template>
@@ -140,6 +140,7 @@ import { ref, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import ActiveUnitMenu from './ActiveUnitMenu.vue';
 import { useAuthStore } from '../../stores/authStore';
+import { confirmLogout } from '../../utils/confirmLogout';
 
 const RAIL_KEY = 'lawspace.nav.rail';
 
@@ -161,7 +162,11 @@ const props = defineProps<{
 const router = useRouter();
 const route = useRoute();
 const auth = useAuthStore();
-const isAdmin = computed(() => /^\/(admin|documents)(\/|$)/.test(route.path));
+
+async function logout(): Promise<void> {
+  if (await confirmLogout()) await auth.logout();
+}
+const isAdmin = computed(() => /^\/(admin|documents|dashboard)(\/|$)/.test(route.path));
 const isWorkflowForm = computed(() => /^\/documents\/[^/]+\/(law-info|permissions|relations|esign)(\/|$)/.test(route.path));
 const adminDefaults = {
   VBtn: { rounded: 'lg', height: 40, class: 'text-none' },
@@ -189,7 +194,7 @@ const defaultNavGroups: NavGroup[] = [
     label: 'เมนูหลัก',
     items: [
       { label: 'หน้าแรก', icon: 'mdi-home-outline', to: '/admin' },
-      { label: 'แดชบอร์ด', icon: 'mdi-chart-box-outline', to: '/admin/executive-dashboard' },
+      { label: 'แดชบอร์ด', icon: 'mdi-chart-box-outline', to: '/dashboard' },
       { label: 'จัดการตัวบทกฎหมาย', icon: 'mdi-file-document-multiple-outline', to: '/admin/laws' },
     ],
   },
@@ -244,7 +249,7 @@ const defaultNavGroups: NavGroup[] = [
 
 const resolvedNavGroups = computed(() => (props.navGroups ?? defaultNavGroups).map((group) => ({
   ...group,
-  items: group.items.filter((item) => (!['/admin/units', '/admin/users'].includes(item.to ?? '') || auth.canManageUnits) && (item.to !== '/admin/audit-logs' || auth.canViewAudit) && (item.to !== '/admin/executive-dashboard' || auth.canViewExecutive)),
+  items: group.items.filter((item) => (!['/admin/units', '/admin/users'].includes(item.to ?? '') || auth.canManageUnits) && (item.to !== '/admin/audit-logs' || auth.canViewAudit) && (item.to !== '/dashboard' || auth.canViewExecutive)),
 })).filter(group => group.items.length > 0));
 
 function isActive(item: NavItem): boolean {

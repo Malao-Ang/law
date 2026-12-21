@@ -16,7 +16,7 @@ app.use(vuetify);
 // Swap Vuetify theme by route: /admin/* and /documents/* → navy admin theme, everything else → gold user theme.
 // ponytail: defensive on the v4 theme API (change() vs global.name ref); drop the fallback once verified.
 router.afterEach((to) => {
-  const name = /^\/(admin|documents)(\/|$)/.test(to.path) ? 'admin' : 'user';
+  const name = /^\/(admin|documents|dashboard)(\/|$)/.test(to.path) ? 'admin' : 'user';
   // Keep public text using the original font faces, including its synthesized weights.
   const fontLink = document.querySelector<HTMLLinkElement>('#app-sarabun-font');
   const weights = name === 'admin' ? '400;500;600;700;800' : '400;500;700';

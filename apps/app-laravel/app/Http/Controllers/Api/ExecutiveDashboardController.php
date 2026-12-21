@@ -27,7 +27,7 @@ class ExecutiveDashboardController extends Controller
             abort_unless(
                 in_array($this->current->role($actor, $request), ['inner_admin', 'outer_admin'], true),
                 403,
-                'ไม่มีสิทธิ์ดูแดชบอร์ดผู้บริหาร',
+                'ไม่มีสิทธิ์ดูแดชบอร์ด',
             );
             $activeCode = $request->session()->get(CurrentUser::ACTIVE_UNIT_KEY);
             abort_unless(
@@ -37,12 +37,6 @@ class ExecutiveDashboardController extends Controller
             );
         }
 
-        $payload = $this->oversight->dashboard($request);
-        if (! $isSuperAdmin) {
-            // Per-unit comparison only makes sense when viewing across every unit.
-            unset($payload['by_unit']);
-        }
-
-        return response()->json($payload);
+        return response()->json($this->oversight->dashboard($request));
     }
 }

@@ -62,7 +62,7 @@
               rounded="lg"
               variant="outlined"
               prepend-icon="mdi-logout"
-              @click="auth.logout('/login')"
+              @click="logout"
             >
               ออกจากระบบ
             </v-btn>
@@ -169,11 +169,16 @@ import MfaChallenge from '../../components/auth/MfaChallenge.vue';
 import ELawFooter from '../../components/shared/ELawFooter.vue';
 import ELawNavbar from '../../components/shared/ELawNavbar.vue';
 import { useAuthStore } from '../../stores/authStore';
+import { confirmLogout } from '../../utils/confirmLogout';
 import type { AuthMeResponse } from '../../types/auth';
 
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+
+async function logout(): Promise<void> {
+  if (await confirmLogout()) await auth.logout('/login');
+}
 
 const devLoginEnabled = ref(false);
 const devUsername = ref('');
