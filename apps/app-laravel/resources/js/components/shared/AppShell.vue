@@ -81,7 +81,7 @@
           class="flex-shrink-0"
           title="ออกจากระบบ"
           data-testid="shell-logout"
-          @click="auth.logout()"
+          @click="logout"
         />
       </div>
     </template>
@@ -140,6 +140,7 @@ import { ref, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import ActiveUnitMenu from './ActiveUnitMenu.vue';
 import { useAuthStore } from '../../stores/authStore';
+import { confirmLogout } from '../../utils/confirmLogout';
 
 const RAIL_KEY = 'lawspace.nav.rail';
 
@@ -161,6 +162,10 @@ const props = defineProps<{
 const router = useRouter();
 const route = useRoute();
 const auth = useAuthStore();
+
+async function logout(): Promise<void> {
+  if (await confirmLogout()) await auth.logout();
+}
 const isAdmin = computed(() => /^\/(admin|documents|dashboard)(\/|$)/.test(route.path));
 const isWorkflowForm = computed(() => /^\/documents\/[^/]+\/(law-info|permissions|relations|esign)(\/|$)/.test(route.path));
 const adminDefaults = {

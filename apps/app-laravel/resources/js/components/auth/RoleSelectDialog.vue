@@ -54,6 +54,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore, ROLE_LABELS } from '../../stores/authStore';
 import { jsonRequest } from '../../api/client';
 import { alertError } from '../../components/master/masterDialogs';
+import { confirmLogout } from '../../utils/confirmLogout';
 import type { Unit, UnitAction } from '../../types/unit';
 const ACTION_LABELS: Record<UnitAction, string> = {
   upload: 'อัปโหลด', edit: 'แก้ไข', delete: 'ลบ', esign: 'ส่งลงนาม', publish: 'เผยแพร่',
@@ -84,7 +85,7 @@ function targetPath(): string {
   return route.fullPath;
 }
 async function logout(): Promise<void> {
-  await auth.logout('/');
+  if (await confirmLogout()) await auth.logout('/');
 }
 async function select(code: string): Promise<void> {
   busy.value = true;
