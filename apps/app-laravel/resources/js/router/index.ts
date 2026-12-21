@@ -54,7 +54,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/admin/units/:code', name: 'admin-unit-members', component: () => import('../pages/admin/UnitMembersPage.vue'), meta: { bareLayout: true } },
   { path: '/admin/units', name: 'admin-units', component: () => import('../pages/admin/UnitsPage.vue'), meta: { bareLayout: true } },
   { path: '/admin', name: 'admin', component: AdminDashboardPage, meta: { bareLayout: true } },
-  { path: '/admin/executive-dashboard', name: 'admin-executive-dashboard', component: AdminExecutiveDashboardPage, meta: { bareLayout: true } },
+  { path: '/dashboard', name: 'dashboard', component: AdminExecutiveDashboardPage, meta: { bareLayout: true } },
+  { path: '/admin/executive-dashboard', redirect: '/dashboard' },
   { path: '/admin/laws', name: 'admin-laws', component: AdminLawListPage, meta: { bareLayout: true } },
   { path: '/admin/reports', name: 'admin-reports', component: AdminReportPage, meta: { bareLayout: true } },
   { path: '/admin/oversight', name: 'admin-oversight', component: AdminOversightPage, meta: { bareLayout: true } },
@@ -126,7 +127,7 @@ router.beforeEach(async (to) => {
     return auth.canViewAudit ? true : { path: auth.isAdminRole ? '/admin' : '/' };
   }
 
-  if (to.path === '/admin/executive-dashboard') {
+  if (to.path === '/dashboard') {
     if (!auth.isAuthenticated) return { path: '/login', query: { redirect: to.fullPath } };
     return auth.canViewExecutive ? true : { path: auth.isAdminRole ? '/admin' : '/' };
   }

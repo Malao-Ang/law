@@ -235,6 +235,9 @@ async function load(): Promise<void> {
   loading.value = true;
   try {
     summary.value = await fetchOversightSummary();
+    const editId = typeof route.query.edit === 'string' ? route.query.edit : '';
+    const target = editId ? summary.value.items.find((item) => item.document_id === editId) : undefined;
+    if (target && !dialog.value) openEditor(target);
   } finally {
     loading.value = false;
   }

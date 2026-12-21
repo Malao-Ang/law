@@ -9,14 +9,6 @@ use RuntimeException;
 
 final class OversightService
 {
-    /** Age buckets (days overdue) for the executive dashboard, in display order. */
-    private const OVERDUE_AGE_BUCKETS = [
-        ['key' => '1_30', 'label' => '1-30 วัน', 'min' => 1, 'max' => 30],
-        ['key' => '31_90', 'label' => '31-90 วัน', 'min' => 31, 'max' => 90],
-        ['key' => '91_180', 'label' => '91-180 วัน', 'min' => 91, 'max' => 180],
-        ['key' => 'over_180', 'label' => 'มากกว่า 180 วัน', 'min' => 181, 'max' => null],
-    ];
-
     /** @var array<string, array<int, array{sections: array<int, string>}>>|null */
     private ?array $issuedFollowUpIndex = null;
     /** @var array<int, string> */
@@ -34,9 +26,6 @@ final class OversightService
         11 => 'พฤศจิกายน',
         12 => 'ธันวาคม',
     ];
-
-    /** Max months allowed in a custom compliance-trend range, to keep the chart readable. */
-    private const TREND_MAX_MONTHS = 36;
 
     public function __construct(
         private readonly MongoBlobStore $blob,
@@ -87,221 +76,67 @@ final class OversightService
     }
 
     /**
-     * Executive dashboard: overdue count, compliance rate (counts still-overdue
-     * items as "not on time"), 12-month trend, overdue age buckets, per-unit
-     * breakdown (caller decides whether to show it), and the two drill-down
-     * lists. Reuses records()/present(); does not touch summary()'s numbers.
+     * Dashboard data (TOR 3.3): one flat row per document in the caller's
+     * scope. The page filters, groups and computes the compliance rate on the
+     * client so filters and per-user layout stay instant. Contact emails are
+     * not exposed; `has_contact` says whether a reminder can be sent.
      *
      * @return array<string, mixed>
      */
     public function dashboard(?\Illuminate\Http\Request $request = null): array
     {
-        $records = $this->records($request ?? request());
-        $tracked = array_values(array_filter($records, static fn (array $row): bool => $row['tracked']));
+        $today = $this->today();
+        [$nextStart] = $this->nextMonthRange();
+        $unitNames = [];
 
-        $onTime = 0;
-        $late = 0;
-        $overdueCount = 0;
-        $overdueAgeCounts = array_fill_keys(array_column(self::OVERDUE_AGE_BUCKETS, 'key'), 0);
-        $overdueItems = [];
-        $byUnit = [];
-
-        foreach ($records as $row) {
-            $unitCode = is_string($row['owner_unit_code'] ?? null) ? $row['owner_unit_code'] : null;
-            $unitName = $unitCode !== null ? ($this->units->find($unitCode)['name'] ?? $unitCode) : 'ไม่ระบุหน่วยงาน';
-            $unitKey = $unitCode ?? '_unassigned';
-            $byUnit[$unitKey] ??= ['unit_code' => $unitCode, 'unit_name' => $unitName, 'overdue' => 0, 'on_time' => 0, 'late' => 0];
-
-            $result = $this->publicationResult($row);
-            if ($result === 'on_time') {
-                $onTime++;
-                $byUnit[$unitKey]['on_time']++;
-            } elseif ($result === 'late') {
-                $late++;
-                $byUnit[$unitKey]['late']++;
+        $items = array_map(function (array $row) use (&$unitNames): array {
+            $unitCode = is_string($row['owner_unit_code'] ?? null) && $row['owner_unit_code'] !== '' ? $row['owner_unit_code'] : null;
+            if ($unitCode !== null && ! array_key_exists($unitCode, $unitNames)) {
+                $unitNames[$unitCode] = (string) ($this->units->find($unitCode)['name'] ?? $unitCode);
             }
-
-            if ($row['overdue']) {
-                $overdueCount++;
-                $byUnit[$unitKey]['overdue']++;
-                $daysOverdue = $row['days_left'] === null ? 0 : abs((int) $row['days_left']);
-                foreach (self::OVERDUE_AGE_BUCKETS as $bucket) {
-                    if ($daysOverdue >= $bucket['min'] && ($bucket['max'] === null || $daysOverdue <= $bucket['max'])) {
-                        $overdueAgeCounts[$bucket['key']]++;
-                        break;
-                    }
+            $publishedOn = null;
+            foreach ($row['steps'] as $step) {
+                if ($step['key'] === 'published') {
+                    $publishedOn = $step['completed_on'];
+                    break;
                 }
-                $overdueItems[] = [
-                    'document_id' => $row['document_id'],
-                    'title' => $row['title'],
-                    'law_type' => $row['law_type'],
-                    'unit_name' => $unitName,
-                    'due_date' => $row['due_date'],
-                    'due_label' => $row['due_label'],
-                    'days_overdue' => $daysOverdue,
-                    'status' => $row['status'],
-                    'responsible_name' => $row['primary']['name'] ?? '',
-                ];
             }
-        }
-
-        usort($overdueItems, static fn (array $a, array $b): int => $b['days_overdue'] <=> $a['days_overdue']);
-
-        $items = array_map($this->publicItem(...), $records);
-        $nextMonthItems = array_values(array_filter($items, static fn (array $row): bool => $row['in_next_month']));
-        usort($nextMonthItems, static fn (array $a, array $b): int => strcmp((string) $a['next_action_date'], (string) $b['next_action_date']));
-        $nextMonth = array_map(function (array $row): array {
-            $unitCode = is_string($row['owner_unit_code'] ?? null) ? $row['owner_unit_code'] : null;
+            $primaryName = trim((string) ($row['primary']['name'] ?? ''));
+            $backupName = trim((string) ($row['backup']['name'] ?? ''));
+            $hasEmail = trim((string) ($row['primary']['email'] ?? '')) !== '' || trim((string) ($row['backup']['email'] ?? '')) !== '';
 
             return [
                 'document_id' => $row['document_id'],
                 'title' => $row['title'],
                 'law_type' => $row['law_type'],
-                'unit_name' => $unitCode !== null ? ($this->units->find($unitCode)['name'] ?? $unitCode) : 'ไม่ระบุหน่วยงาน',
+                'law_groups' => $row['law_groups'],
+                'unit_code' => $unitCode,
+                'unit_name' => $unitCode !== null ? $unitNames[$unitCode] : 'ไม่ระบุหน่วยงาน',
+                'status' => $row['status'],
+                'closed' => $row['closed'],
+                'due_date' => $row['due_date'],
+                'due_label' => $row['due_label'],
+                'days_left' => $row['days_left'],
+                'overdue' => $row['overdue'],
+                'in_next_month' => $row['in_next_month'],
                 'next_action_date' => $row['next_action_date'],
                 'next_action_label' => $row['next_action_label'],
-                'status' => $row['status'],
-                'responsible_name' => $row['primary']['name'] ?? '',
+                'published_on' => $publishedOn,
+                'result' => $this->publicationResult($row),
+                'responsible_name' => $primaryName !== '' ? $primaryName : $backupName,
+                'has_contact' => $hasEmail,
             ];
-        }, $nextMonthItems);
-
-        $today = $this->today();
-        $trendRange = $this->trendRange($request);
-        $dueSoon = count(array_filter($records, function (array $row) use ($today): bool {
-            if ($row['closed'] || $row['due_date'] === null) {
-                return false;
-            }
-            $days = $this->daysUntil($row['due_date']);
-
-            return $days !== null && $days >= 0 && $days <= 30;
-        }));
-
-        $complianceBase = $onTime + $late + $overdueCount;
+        }, $this->records($request ?? request()));
 
         return [
             'as_of' => $today->toDateString(),
             'as_of_label' => $this->formatThai($today->toDateString()),
+            'next_month' => $nextStart->format('Y-m'),
             'next_month_label' => $this->nextMonthLabel(),
-            'trend_range' => [
-                'from' => $trendRange[0]->format('Y-m'),
-                'to' => $trendRange[1]->format('Y-m'),
-                'max_to' => $today->copy()->startOfMonth()->format('Y-m'),
-            ],
-            'kpis' => [
-                'tracked' => count($tracked),
-                'overdue' => $overdueCount,
-                'on_time' => $onTime,
-                'late' => $late,
-                'compliance_rate' => $complianceBase === 0 ? null : round($onTime / $complianceBase * 100, 1),
-                'next_month_count' => count($nextMonth),
-                'due_within_30_days' => $dueSoon,
-            ],
-            'compliance_trend' => $this->complianceTrend($records, $trendRange),
-            'overdue_by_age' => array_map(static fn (array $bucket): array => [
-                'key' => $bucket['key'],
-                'label' => $bucket['label'],
-                'count' => $overdueAgeCounts[$bucket['key']],
-            ], self::OVERDUE_AGE_BUCKETS),
-            'by_status' => array_merge($this->countByStatus($records), [[
-                'key' => 'untracked',
-                'label' => 'ยังไม่เริ่มติดตาม',
-                'count' => count($records) - count($tracked),
-            ]]),
-            'by_unit' => array_values($byUnit),
-            'overdue_items' => array_slice($overdueItems, 0, 10),
-            'next_month' => $nextMonth,
+            'reminder_days' => $this->reminderDays(),
+            'statuses' => array_column($this->statusOptions(), 'label'),
+            'items' => $items,
         ];
-    }
-
-    /**
-     * Parses and clamps the optional `trend_from`/`trend_to` query params
-     * (YYYY-MM) for a custom compliance-trend window. Falls back to the
-     * default trailing-12-months window when absent or invalid.
-     *
-     * @return array{0: \Illuminate\Support\Carbon, 1: \Illuminate\Support\Carbon}
-     */
-    private function trendRange(?\Illuminate\Http\Request $request): array
-    {
-        $defaultEnd = $this->today()->copy()->startOfMonth();
-        $defaultStart = $defaultEnd->copy()->subMonthsNoOverflow(11);
-
-        $fromRaw = $request?->query('trend_from');
-        $toRaw = $request?->query('trend_to');
-        if (! is_string($fromRaw) || ! is_string($toRaw)) {
-            return [$defaultStart, $defaultEnd];
-        }
-
-        try {
-            $from = Carbon::createFromFormat('Y-m', $fromRaw)?->startOfMonth();
-            $to = Carbon::createFromFormat('Y-m', $toRaw)?->startOfMonth();
-        } catch (\Exception) {
-            return [$defaultStart, $defaultEnd];
-        }
-
-        if ($from === null || $to === null || $from->greaterThan($to)) {
-            return [$defaultStart, $defaultEnd];
-        }
-
-        if ($to->greaterThan($defaultEnd)) {
-            $to = $defaultEnd->copy();
-        }
-        if ($from->diffInMonths($to) + 1 > self::TREND_MAX_MONTHS) {
-            $from = $to->copy()->subMonthsNoOverflow(self::TREND_MAX_MONTHS - 1);
-        }
-
-        return [$from, $to];
-    }
-
-    /**
-     * @param  array<int, array<string, mixed>>  $tracked
-     * @param  array{0: \Illuminate\Support\Carbon, 1: \Illuminate\Support\Carbon}|null  $range
-     * @return array<int, array{month: string, label: string, on_time: int, late: int, overdue: int, rate: ?float}>
-     */
-    private function complianceTrend(array $tracked, ?array $range = null): array
-    {
-        $months = [];
-        [$start, $end] = $range ?? [$this->today()->copy()->startOfMonth()->subMonthsNoOverflow(11), $this->today()->copy()->startOfMonth()];
-        $cursor = $start->copy();
-        while ($cursor->lessThanOrEqualTo($end)) {
-            $key = $cursor->format('Y-m');
-            $months[$key] = [
-                'month' => $key,
-                'label' => (self::MONTHS[(int) $cursor->format('n')] ?? $cursor->format('n')).' '.($cursor->year + 543),
-                'on_time' => 0,
-                'late' => 0,
-                'overdue' => 0,
-            ];
-            $cursor->addMonthNoOverflow();
-        }
-
-        foreach ($tracked as $row) {
-            $result = $this->publicationResult($row);
-            if ($result !== null) {
-                $completedOn = null;
-                foreach ($row['steps'] as $step) {
-                    if ($step['key'] === 'published') {
-                        $completedOn = $step['completed_on'];
-                        break;
-                    }
-                }
-                $monthKey = $completedOn !== null ? substr($completedOn, 0, 7) : null;
-                if ($monthKey !== null && isset($months[$monthKey])) {
-                    $months[$monthKey][$result === 'on_time' ? 'on_time' : 'late']++;
-                }
-            } elseif ($row['overdue'] && $row['due_date'] !== null) {
-                $monthKey = substr($row['due_date'], 0, 7);
-                if (isset($months[$monthKey])) {
-                    $months[$monthKey]['overdue']++;
-                }
-            }
-        }
-
-        return array_values(array_map(static function (array $row): array {
-            $base = $row['on_time'] + $row['late'] + $row['overdue'];
-            $row['rate'] = $base === 0 ? null : round($row['on_time'] / $base * 100, 1);
-
-            return $row;
-        }, $months));
     }
 
     /**
@@ -691,6 +526,7 @@ final class OversightService
             'title' => $title,
             'law_type' => trim((string) ($meta['law_type'] ?? '')),
             'agencies' => $agencies,
+            'law_groups' => is_array($meta['law_groups'] ?? null) ? array_values(array_filter($meta['law_groups'], 'is_string')) : [],
             'tracked' => $tracked,
             'status' => $status,
             'closed' => $closed,
