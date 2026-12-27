@@ -25,7 +25,7 @@
               <span v-if="node.row.org"><v-icon icon="mdi-office-building-outline" size="12" /> {{ node.row.org }}</span>
             </div>
             <div class="text-caption mt-2" :class="statusClass(node.row.metaStatus || node.row.workflowStage)">
-              สถานะ: {{ node.row.metaStatus || node.row.workflowStage || ' ' }}
+              สถานะ: {{ displayStatus(node.row.metaStatus, node.row.workflowStage) }}
             </div>
           </div>
         </div>
@@ -83,6 +83,7 @@
 import { computed, ref, watch } from 'vue';
 import { relationTypeLabel } from '../../types/lawRelation';
 import { previewSameLevelItems, sameLevelVersionLabel, type RelTreeNode } from '../../composables/useShowRelations';
+import { useLawStatus } from '../../composables/useLawStatus';
 import DocBadge from './DocBadge.vue';
 import { lawTypeToBadge } from './lawBadge';
 import SameLevelInlineChain from './SameLevelInlineChain.vue';
@@ -119,12 +120,18 @@ const versionLabel = computed(() =>
   sameLevelVersionLabel(versionChain.value, props.node.row.id),
 );
 const typeBadge = computed(() => lawTypeToBadge(props.node.row.lawType));
+const { statusLabel, isRepealed, isInForce } = useLawStatus();
 
 const canTogglePeers = computed(() => peers.value.length > 0);
 
+function displayStatus(metaStatus: string, workflowStage: string): string {
+  if (metaStatus) return statusLabel(metaStatus) || metaStatus;
+  return workflowStage || ' ';
+}
+
 function statusClass(status: string): string {
-  if (status.includes('ยกเลิก')) return 'text-error';
-  if (status.includes('มีผล') || status === 'เผยแพร่' || status === 'ใช้บังคับ' || status === 'บังคับใช้') {
+  if (isRepealed(status) || status.includes('ยกเลิก')) return 'text-error';
+  if (isInForce(status) || status.includes('มีผล') || status === 'เผยแพร่' || status === 'ใช้บังคับ' || status === 'บังคับใช้') {
     return 'text-success';
   }
   return 'text-medium-emphasis';

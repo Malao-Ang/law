@@ -30,7 +30,7 @@
         variant="tonal"
         class="h-chip"
       >
-        {{ statusLabel }}
+        {{ displayStatus }}
       </v-chip>
       <v-chip
         v-if="versionLabel"
@@ -88,6 +88,7 @@ import {
   workflowStageColor,
   type RelTreeNode,
 } from '../../composables/useShowRelations';
+import { useLawStatus } from '../../composables/useLawStatus';
 import SameLevelInlineChain from './SameLevelInlineChain.vue';
 
 defineOptions({ name: 'HierarchyList' });
@@ -116,9 +117,11 @@ const rowIcon = computed(() =>
   props.node.level === 0 ? 'mdi-office-building' : typeIcon(props.node.row.lawType),
 );
 
-const statusLabel = computed(() =>
-  props.node.row.metaStatus || props.node.row.workflowStage || ' ',
-);
+const { statusLabel } = useLawStatus();
+const displayStatus = computed(() => {
+  if (props.node.row.metaStatus) return statusLabel(props.node.row.metaStatus) || props.node.row.metaStatus;
+  return props.node.row.workflowStage || ' ';
+});
 
 const statusChipColor = computed(() =>
   props.node.row.metaStatus

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Services\MasterData\EnforcementStatuses;
 use App\Services\MasterData\ChangeStatuses;
+use App\Services\MasterData\LawTypes;
 use App\Services\MasterData\LegalStructures;
 use App\Services\Storage\MongoBlobStore;
 use Illuminate\Http\UploadedFile;
@@ -109,9 +110,8 @@ class ReviewStore
         $activeChildren = $this->activeChildLaws($documentId);
         if ($activeChildren !== []) {
             throw new RuntimeException(
-                'ไม่สามารถลบกฎหมายแม่ได้ เนื่องจากมีกฎหมายลูกที่ยังมีผลบังคับใช้ '
-                .count($activeChildren)
-                .' ฉบับ',
+                'ไม่สามารถลบกฎหมายแม่ได้ เนื่องจากมีกฎหมายลูกที่ยังมีผลบังคับใช้: '
+                .$this->activeChildTypeSummary($activeChildren),
             );
         }
 
@@ -336,6 +336,28 @@ class ReviewStore
         }
 
         return $children;
+    }
+
+    /**
+     * @param  list<array{law_type?: string}>  $children
+     */
+    private function activeChildTypeSummary(array $children): string
+    {
+        $lawTypes = app(LawTypes::class);
+        $counts = [];
+
+        foreach ($children as $child) {
+            $raw = trim((string) ($child['law_type'] ?? ''));
+            $label = $raw === '' ? 'ไม่ระบุประเภท' : (trim($lawTypes->labelOf($raw)) ?: $raw);
+            $counts[$label] = ($counts[$label] ?? 0) + 1;
+        }
+
+        $parts = [];
+        foreach ($counts as $label => $count) {
+            $parts[] = $label.' '.$count.' ฉบับ';
+        }
+
+        return implode(', ', $parts);
     }
 
     /**

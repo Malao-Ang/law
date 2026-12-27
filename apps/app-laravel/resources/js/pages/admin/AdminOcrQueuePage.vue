@@ -163,6 +163,8 @@ import { tableValue, isEmptyTableValue } from '../../utils/tableValue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import Swal from 'sweetalert2';
 import { deleteDocument, listDocuments } from '../../api/client';
+import { useLawType } from '../../composables/useLawType';
+import { warnActiveChildrenBeforeDelete } from '../../utils/activeChildWarning';
 import type { DocumentListItem } from '../../types/document';
 import { formatThaiDateTime } from '../../utils/thaiDate';
 import AppShell from '../../components/shared/AppShell.vue';
@@ -181,6 +183,7 @@ interface QueueRow {
 
 const docs = ref<DocumentListItem[]>([]);
 const snackbar = useSnackbarStore();
+const { typeLabel } = useLawType();
 const loading = ref(false);
 const deletingId = ref<string | null>(null);
 const search = ref('');
@@ -276,6 +279,17 @@ function hasActive(): boolean {
 }
 
 async function confirmDelete(row: QueueRow): Promise<void> {
+  deletingId.value = row.id;
+  try {
+    if (!await warnActiveChildrenBeforeDelete(row.id, typeLabel, () => {
+      deletingId.value = null;
+    })) {
+      return;
+    }
+  } finally {
+    deletingId.value = null;
+  }
+
   const confirmed = await Swal.fire({
     icon: 'warning',
     title: 'ลบเอกสารที่ล้มเหลว?',

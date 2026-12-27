@@ -293,6 +293,7 @@ import type { VForm } from 'vuetify/components';
 import { useRoute, useRouter } from 'vue-router';
 import Swal from 'sweetalert2';
 import { fetchActiveChildren, type SelectableOption } from '../../api/client';
+import { activeChildrenDialogClass, activeChildrenSummaryHtml } from '../../utils/activeChildWarning';
 import { useLookups, withInactiveCurrent } from '../../composables/useLookups';
 import { useLawType } from '../../composables/useLawType';
 import { useLawCategory } from '../../composables/useLawCategory';
@@ -690,13 +691,6 @@ function isRepealOrCancelStatus(value: unknown): boolean {
   return typeof value === 'string' && (isRepealed(value) || value.includes('ยกเลิก'));
 }
 
-function escapeHtml(value: string): string {
-  const div = document.createElement('div');
-  div.textContent = value;
-
-  return div.innerHTML;
-}
-
 async function confirmSaveWithActiveChildren(payload: LawMeta): Promise<boolean> {
   if (!isRepealOrCancelStatus(payload.status) && !isRepealOrCancelStatus(payload.change_status)) {
     return true;
@@ -707,18 +701,23 @@ async function confirmSaveWithActiveChildren(payload: LawMeta): Promise<boolean>
     return true;
   }
 
-  const childTitles = response.children
-    .slice(0, 5)
-    .map((child) => `<li>${escapeHtml(child.title || child.document_id)}</li>`)
-    .join('');
-  const remaining = response.count > 5 ? `<p>และอีก ${response.count - 5} ฉบับ</p>` : '';
   const result = await Swal.fire({
     icon: 'warning',
     title: 'มีกฎหมายลูกที่ยังมีผลบังคับใช้',
-    html: `<p>พบกฎหมายลูกที่ยังมีผลบังคับใช้ ${response.count} ฉบับ</p><ul style="text-align:left">${childTitles}</ul>${remaining}`,
+    html: activeChildrenSummaryHtml(
+      props.documentId,
+      response.children,
+      lawTypes.typeLabel,
+      'พบกฎหมายลำดับรองที่ยังมีผลบังคับใช้ กรุณาตรวจสอบความสัมพันธ์ก่อนบันทึกการยกเลิก',
+    ),
     showCancelButton: true,
     confirmButtonText: 'บันทึกต่อ',
     cancelButtonText: 'กลับไปตรวจสอบ',
+    reverseButtons: true,
+    focusCancel: true,
+    buttonsStyling: false,
+    customClass: activeChildrenDialogClass,
+    width: 520,
   });
 
   return result.isConfirmed;

@@ -54,11 +54,14 @@ class LawRelationsRequirementsTest extends TestCase
         $childId = 'doc_child_delete_guard';
 
         $this->seedLaw($store, $parentId, 'Parent Law');
-        $this->seedLaw($store, $childId, 'Child Law', ['parent_document_id' => $parentId]);
+        $this->seedLaw($store, $childId, 'Child Law', [
+            'parent_document_id' => $parentId,
+            'law_type' => 'LTY02',
+        ]);
 
         $this->deleteJson("/api/documents/{$parentId}")
             ->assertStatus(409)
-            ->assertJsonPath('message', 'ไม่สามารถลบกฎหมายแม่ได้ เนื่องจากมีกฎหมายลูกที่ยังมีผลบังคับใช้ 1 ฉบับ');
+            ->assertJsonPath('message', 'ไม่สามารถลบกฎหมายแม่ได้ เนื่องจากมีกฎหมายลูกที่ยังมีผลบังคับใช้: ระเบียบ 1 ฉบับ');
 
         $this->assertNotNull($store->getStatus($parentId));
     }
