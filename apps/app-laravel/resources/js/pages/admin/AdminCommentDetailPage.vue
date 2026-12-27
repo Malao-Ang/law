@@ -107,6 +107,17 @@
                     <span class="text-caption text-medium-emphasis">{{ formatThaiDateTime(reply.created_at) }}</span>
                   </div>
                   <div class="text-caption text-medium-emphasis mb-1">โดย {{ reply.author_name }}</div>
+                  <div v-if="reply.forward_units?.length" class="d-flex flex-wrap ga-1 mb-2">
+                    <v-chip
+                      v-for="unit in reply.forward_units"
+                      :key="`${reply.id}-${unit.code}`"
+                      size="x-small"
+                      color="admin-primary"
+                      variant="tonal"
+                    >
+                      {{ unit.name }}
+                    </v-chip>
+                  </div>
                   <p class="mb-2">{{ reply.body }}</p>
                   <div v-if="reply.attachments.length" class="d-flex flex-wrap ga-2">
                     <v-chip
@@ -134,17 +145,17 @@
             <v-divider />
             <v-card-text class="d-flex flex-column ga-2">
               <v-btn
-                v-if="comment.status !== 'archived'"
+                v-if="comment.status !== 'archived' && comment.can_reply !== false"
                 color="admin-primary"
                 class="text-none"
                 prepend-icon="mdi-reply"
                 block
                 @click="openReply()"
               >
-                {{ comment.status === 'answered' ? 'เพิ่มคำตอบ' : 'ตอบกลับความคิดเห็น' }}
+                {{ comment.comment_side === 'forwarded' ? 'ตอบในรอบตรวจสอบ' : (comment.status === 'answered' ? 'เพิ่มคำตอบ' : 'ตอบกลับความคิดเห็น') }}
               </v-btn>
               <v-btn
-                v-if="comment.status === 'answered'"
+                v-if="comment.status === 'answered' && comment.can_change_visibility !== false"
                 variant="outlined"
                 color="admin-primary"
                 class="text-none"
@@ -155,7 +166,7 @@
                 จัดการการเผยแพร่
               </v-btn>
               <v-btn
-                v-if="comment.status === 'answered'"
+                v-if="comment.status === 'answered' && comment.can_publish !== false"
                 variant="outlined"
                 color="admin-primary"
                 class="text-none"
@@ -166,7 +177,7 @@
                 แก้ไขคำตอบ
               </v-btn>
               <v-btn
-                v-if="comment.status !== 'archived'"
+                v-if="comment.status !== 'archived' && comment.can_archive !== false"
                 variant="outlined"
                 color="grey-darken-1"
                 class="text-none"
@@ -177,13 +188,14 @@
                 จัดเก็บเข้าคลัง
               </v-btn>
               <v-alert type="info" variant="tonal" density="compact" class="mt-2">
-                คำตอบใหม่จะถูกบันทึกเป็นเวอร์ชัน และส่งตรวจสอบก่อนเผยแพร่ได้
-                การตั้งค่าผู้ส่ง/การมองเห็นเป็นสิทธิ์แยกต่างหาก
+                {{ comment.comment_side === 'forwarded'
+                  ? 'หน่วยงานที่ถูกส่งต่อตอบในรอบตรวจสอบได้หลายครั้ง ยังไม่เผยแพร่ให้ผู้ใช้จนกว่าหน่วยงานต้นทางจะยืนยัน'
+                  : 'หน่วยงานต้นทางและกลุ่มที่เห็นกฎหมายนี้จัดการความคิดเห็นได้ทั้งก่อนและหลังส่งต่อ คำตอบใหม่บันทึกเป็นเวอร์ชัน และส่งตรวจสอบก่อนเผยแพร่ได้' }}
               </v-alert>
             </v-card-text>
           </v-card>
 
-          <v-card v-if="comment.status === 'pending'" flat border rounded="lg">
+          <v-card v-if="comment.status === 'pending' && comment.can_reply !== false" flat border rounded="lg">
             <v-card-title class="d-flex align-center justify-space-between">
               <span class="text-subtitle-1 font-weight-bold">พื้นที่ดำเนินการตอบกลับ</span>
               <v-chip size="x-small" color="warning" variant="tonal">รอพิจารณา</v-chip>
@@ -298,14 +310,18 @@
                 </div>
               </div>
               <v-checkbox
+                v-if="comment.can_publish !== false"
                 v-model="replyForm.forwardForReview"
                 hide-details
                 density="compact"
                 label="ส่งต่อให้ผู้รับผิดชอบตรวจสอบก่อนเผยแพร่"
                 class="mb-1"
               />
-              <div class="text-caption text-medium-emphasis mb-3 ms-8">
+              <div v-if="comment.can_publish !== false" class="text-caption text-medium-emphasis mb-3 ms-8">
                 หากไม่เลือก เจ้าหน้าที่สามารถยืนยันและเผยแพร่เองได้
+              </div>
+              <div v-else class="text-caption text-medium-emphasis mb-3">
+                คำตอบนี้เป็นความเห็นภายใน หน่วยงานต้นทางจะเป็นผู้เผยแพร่ให้ผู้ใช้
               </div>
               <template v-if="!replyForm.forwardForReview">
                 <v-select
@@ -321,6 +337,45 @@
                 />
                 <div class="text-caption text-medium-emphasis">
                   ระบบจะแสดงตัวอย่างก่อนเผยแพร่ และจะไม่เปิดเผยชื่อผู้ส่งหากผู้ส่งเลือกไม่ระบุชื่อ
+                </div>
+              </template>
+              <template v-else>
+                <div class="text-body-2 font-weight-medium mb-2">ผู้รับผิดชอบตรวจสอบ</div>
+                <div v-if="selectedForwardUnits.length" class="d-flex flex-wrap ga-2 mb-2">
+                  <v-chip
+                    v-for="unit in selectedForwardUnits"
+                    :key="unit.code"
+                    size="small"
+                    color="admin-primary"
+                    variant="tonal"
+                    closable
+                    @click:close="removeForwardUnit(unit.code)"
+                  >
+                    {{ unit.name }}
+                  </v-chip>
+                </div>
+                <v-autocomplete
+                  v-model="replyForm.forwardUnitCodes"
+                  v-model:search="unitSearch"
+                  :items="unitOptions"
+                  item-title="name"
+                  item-value="code"
+                  label="ค้นหาและเลือกหน่วยงาน"
+                  placeholder="พิมพ์ชื่อหน่วยงาน"
+                  variant="outlined"
+                  density="comfortable"
+                  multiple
+                  hide-selected
+                  hide-details="auto"
+                  :error-messages="forwardUnitError"
+                  no-data-text="ไม่พบหน่วยงาน"
+                  class="mb-2"
+                  @update:model-value="unitSearch = ''"
+                >
+                  <template #selection></template>
+                </v-autocomplete>
+                <div class="text-caption text-medium-emphasis">
+                  เมื่อบันทึก ระบบจะตั้งสถานะรอตรวจสอบโดยยังไม่เผยแพร่ เลือกได้มากกว่า 1 หน่วยงาน
                 </div>
               </template>
               <v-alert v-if="replyError" type="error" variant="tonal" density="compact" class="mt-3">{{ replyError }}</v-alert>
@@ -347,10 +402,10 @@
             class="text-none"
             prepend-icon="mdi-eye-outline"
             :loading="saving && savingMode === 'confirm'"
-            :disabled="saving || !replyForm.body.trim()"
+            :disabled="saving || !replyForm.body.trim() || (replyForm.forwardForReview && replyForm.forwardUnitCodes.length === 0)"
             @click="submitReply(false)"
           >
-            ตรวจสอบและยืนยัน
+            {{ replyForm.forwardForReview || comment.can_publish === false ? 'ส่งความเห็นภายใน' : 'ตรวจสอบและยืนยัน' }}
           </v-btn>
         </v-card-actions>
       </v-card>
@@ -491,7 +546,7 @@ import {
   updateAdminCommentVisibility,
 } from '../../api/lawComments';
 import AppShell from '../../components/shared/AppShell.vue';
-import type { AdminLawComment, LawCommentStatus, LawCommentVisibility } from '../../types/lawComment';
+import type { AdminLawComment, LawCommentStatus, LawCommentUnit, LawCommentVisibility } from '../../types/lawComment';
 import { COMMENT_STATUS_META } from '../../types/lawComment';
 import { formatThaiDateTime } from '../../utils/thaiDate';
 
@@ -500,6 +555,8 @@ const route = useRoute();
 
 const commentId = computed(() => props.commentId || String(route.params.commentId || ''));
 const comment = ref<AdminLawComment | null>(null);
+const units = ref<LawCommentUnit[]>([]);
+const unitSearch = ref('');
 const loading = ref(false);
 const error = ref('');
 const saving = ref(false);
@@ -521,6 +578,7 @@ const replyForm = reactive({
   body: '',
   visibility: 'public' as LawCommentVisibility,
   forwardForReview: false,
+  forwardUnitCodes: [] as string[],
   files: [] as File[],
 });
 
@@ -530,6 +588,16 @@ const visibilityOptions = [
 ];
 
 const replyCount = computed(() => comment.value?.replies?.length ?? 0);
+const canPublish = computed(() => comment.value?.can_publish !== false);
+const unitOptions = computed(() => units.value);
+const selectedForwardUnits = computed(() =>
+  replyForm.forwardUnitCodes
+    .map((code) => units.value.find((unit) => unit.code === code))
+    .filter((unit): unit is LawCommentUnit => Boolean(unit)),
+);
+const forwardUnitError = computed(() =>
+  replyForm.forwardForReview && replyForm.forwardUnitCodes.length === 0 ? 'กรุณาเลือกหน่วยงานผู้รับผิดชอบตรวจสอบ' : '',
+);
 
 function statusColor(status: string): string {
   return COMMENT_STATUS_META[status as LawCommentStatus]?.color ?? 'grey';
@@ -541,6 +609,7 @@ async function load(): Promise<void> {
   try {
     const result = await fetchAdminComment(commentId.value);
     comment.value = result.comment;
+    units.value = result.units ?? [];
     visibilityForm.value = result.comment.visibility;
     if (result.comment.reply_draft?.body) {
       quickReply.value = result.comment.reply_draft.body;
@@ -559,9 +628,19 @@ function openReply(editLatest = false): void {
   const latest = comment.value?.replies?.find((item) => item.is_latest);
   replyForm.body = draft?.body || (editLatest ? latest?.body || '' : quickReply.value) || '';
   replyForm.visibility = draft?.visibility || comment.value?.visibility || 'public';
-  replyForm.forwardForReview = draft?.forward_for_review ?? false;
+  replyForm.forwardForReview = canPublish.value ? (draft?.forward_for_review ?? false) : true;
+  const draftUnits = (draft?.forward_units ?? []).map((unit) => unit.code).filter(Boolean);
+  const latestUnits = (latest?.forward_units ?? []).map((unit) => unit.code).filter(Boolean);
+  replyForm.forwardUnitCodes = draftUnits.length > 0
+    ? draftUnits
+    : (latestUnits.length > 0 ? latestUnits : (comment.value?.unit_code ? [comment.value.unit_code] : []));
   replyForm.files = [];
+  unitSearch.value = '';
   replyOpen.value = true;
+}
+
+function removeForwardUnit(code: string): void {
+  replyForm.forwardUnitCodes = replyForm.forwardUnitCodes.filter((item) => item !== code);
 }
 
 function openReplyFromQuick(): void {
@@ -587,6 +666,10 @@ function onPickFiles(event: Event): void {
 
 async function submitReply(asDraft: boolean): Promise<void> {
   if (!comment.value || !replyForm.body.trim()) return;
+  if (!asDraft && replyForm.forwardForReview && replyForm.forwardUnitCodes.length === 0) {
+    replyError.value = 'กรุณาเลือกหน่วยงานผู้รับผิดชอบตรวจสอบ';
+    return;
+  }
   saving.value = true;
   savingMode.value = asDraft ? 'draft' : 'confirm';
   replyError.value = '';
@@ -594,7 +677,8 @@ async function submitReply(asDraft: boolean): Promise<void> {
     const result = await replyAdminComment(comment.value.id, {
       body: replyForm.body.trim(),
       visibility: replyForm.visibility,
-      forwardForReview: replyForm.forwardForReview,
+      forwardForReview: canPublish.value ? replyForm.forwardForReview : true,
+      forwardUnitCodes: replyForm.forwardForReview ? replyForm.forwardUnitCodes : [],
       asDraft,
       files: replyForm.files,
     });
@@ -643,6 +727,16 @@ async function submitArchive(): Promise<void> {
 
 watch(commentId, () => {
   void load();
+});
+
+watch(() => replyForm.forwardForReview, (forward) => {
+  if (forward && replyForm.forwardUnitCodes.length === 0 && comment.value?.unit_code) {
+    replyForm.forwardUnitCodes = [comment.value.unit_code];
+  }
+});
+
+watch(canPublish, (publish) => {
+  if (!publish) replyForm.forwardForReview = true;
 });
 
 onMounted(() => {

@@ -42,7 +42,10 @@ class AdminLawCommentController extends Controller
 
     public function show(Request $request, string $commentId): JsonResponse
     {
-        return response()->json(['comment' => $this->comments->adminShow($request, $commentId)]);
+        return response()->json([
+            'comment' => $this->comments->adminShow($request, $commentId),
+            'units' => $this->comments->reviewerUnits(),
+        ]);
     }
 
     public function reply(Request $request, string $commentId): JsonResponse
@@ -51,9 +54,14 @@ class AdminLawCommentController extends Controller
             'body' => ['required', 'string', 'max:5000'],
             'visibility' => ['nullable', 'string', 'in:public,private'],
             'forward_for_review' => ['nullable', 'boolean'],
+            'forward_unit_codes' => ['nullable', 'array'],
+            'forward_unit_codes.*' => ['string', 'max:32'],
             'as_draft' => ['nullable', 'boolean'],
             'attachments' => ['nullable', 'array', 'max:'.LawCommentService::MAX_FILES],
             'attachments.*' => ['file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
+        ], [
+            'forward_unit_codes.array' => 'รายการหน่วยงานไม่ถูกต้อง',
+            'forward_unit_codes.*.string' => 'รหัสหน่วยงานไม่ถูกต้อง',
         ]);
 
         $files = $request->file('attachments', []);
@@ -65,6 +73,7 @@ class AdminLawCommentController extends Controller
             'body' => $validated['body'],
             'visibility' => $validated['visibility'] ?? 'public',
             'forward_for_review' => (bool) ($validated['forward_for_review'] ?? false),
+            'forward_unit_codes' => $validated['forward_unit_codes'] ?? [],
             'as_draft' => (bool) ($validated['as_draft'] ?? false),
         ], array_values($files));
 
