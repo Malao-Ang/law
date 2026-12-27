@@ -21,7 +21,7 @@
 } from '../types/document';
 import type { LawSearchFacets, LawSearchParams, LawSearchResponse, LawSuggestParams, LawSuggestResponse } from '../types/lawSearch';
 import type { PermissionDirectoryResponse, PermissionGroup, UpsertPermissionGroupPayload } from '../types/permission';
-import type { OversightSummary, OversightUpdatePayload, OversightItem, OversightMailSettings, OversightMailSavePayload, OversightMailSendResult } from '../types/oversight';
+import type { OversightSummary, OversightUpdatePayload, OversightItem, OversightMailSettings, OversightMailSavePayload, OversightMailSendResult, OversightMailHistoryItem, OversightNotice } from '../types/oversight';
 import type { VersionChain } from '../types/versionChain';
 import type { AuditLogResponse } from '../types/auditLog';
 
@@ -865,6 +865,27 @@ export function sendOversightMail(documentId?: string): Promise<OversightMailSen
     method: 'POST',
     body: JSON.stringify(documentId ? { document_id: documentId } : {}),
   });
+}
+
+export function fetchOversightMailHistory(): Promise<{ items: OversightMailHistoryItem[] }> {
+  return jsonRequest<{ items: OversightMailHistoryItem[] }>('/api/oversight/mail/history');
+}
+
+export async function fetchOversightNotice(documentId: string, query: string): Promise<OversightNotice> {
+  const suffix = query.startsWith('?') ? query : query ? `?${query}` : '';
+  const response = await fetch(`/api/oversight/notice/${encodeURIComponent(documentId)}${suffix}`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (response.status === 403) {
+    throw new Error('ลิงก์นี้ใช้ไม่ได้หรือหมดอายุแล้ว');
+  }
+  if (response.status === 404) {
+    throw new Error('ไม่พบรายละเอียดกำหนดของกฎหมายนี้');
+  }
+  if (!response.ok) {
+    throw new Error('เปิดรายละเอียดไม่สำเร็จ');
+  }
+  return await response.json() as OversightNotice;
 }
 
 export function saveOversight(documentId: string, payload: OversightUpdatePayload): Promise<OversightItem> {

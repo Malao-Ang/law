@@ -6,20 +6,21 @@ use App\Services\Audit\AuditLogStore;
 use App\Services\Auth\MembershipAuditLog;
 use App\Services\Auth\MfaService;
 use App\Services\Auth\MongoUserStore;
-use App\Services\LawCommentStore;
 use App\Services\DocumentExportService;
 use App\Services\DocumentHtmlService;
 use App\Services\Fast\LibreOfficeConverter;
+use App\Services\LawCommentStore;
 use App\Services\MasterData\ChangeStatusUsageCounter;
 use App\Services\MasterData\CompositeUsageCounter;
 use App\Services\MasterData\EnforcementStatusUsageCounter;
 use App\Services\MasterData\LawCategoryUsageCounter;
 use App\Services\MasterData\LawFamilyUsageCounter;
-use App\Services\MasterData\LegalStructureUsageCounter;
 use App\Services\MasterData\LawTypeUsageCounter;
+use App\Services\MasterData\LegalStructureUsageCounter;
 use App\Services\MasterData\MasterDataStore;
 use App\Services\MasterData\UnitStore;
 use App\Services\MasterData\UsageCounter;
+use App\Services\OversightMailLogStore;
 use App\Services\Permissions\PermissionStore;
 use App\Services\ReviewStore;
 use App\Services\Storage\MongoBlobStore;
@@ -74,6 +75,13 @@ class AppServiceProvider extends ServiceProvider
             $database = (string) config('database.connections.mongodb.database', 'poc');
 
             return new LawCommentStore($client->$database->selectCollection('law_comments'));
+        });
+
+        $this->app->singleton(OversightMailLogStore::class, function (): OversightMailLogStore {
+            $client = $this->app->make(Client::class);
+            $database = (string) config('database.connections.mongodb.database', 'poc');
+
+            return new OversightMailLogStore($client->$database->selectCollection('oversight_mail_logs'));
         });
 
         $this->app->singleton('mongo.blob.permissions', function (): MongoBlobStore {

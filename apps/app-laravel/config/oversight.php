@@ -3,12 +3,12 @@
 return [
     'timezone' => 'Asia/Bangkok',
 
-    /** Days before a deadline when email is sent. Exact match, once per deadline. */
+    /** Days before a deadline when email is sent. Missed rounds catch up later; overdue sends once. */
     'reminder_days' => [30, 14, 7],
 
     /** Default reminder emails. Admins can replace these from the oversight mail page. */
     'mail_subject' => 'แจ้งเตือนกำหนดดำเนินการกฎหมาย   เหลือ {days} วัน',
-    'mail_link_label' => 'ระบบติดตามการกำกับดูแล',
+    'mail_link_label' => 'ดูรายละเอียดกำหนด',
     'mail_body' => <<<'TEXT'
 เรียนผู้รับผิดชอบ
 
@@ -16,11 +16,11 @@ return [
 
 {deadlines}
 
-กรุณาเข้าตรวจสอบสถานะและวันแล้วเสร็จได้ที่ {link}
+กรุณาเปิดดูรายละเอียดกำหนดได้ที่ {link}
 TEXT,
 
     'mail_proclamation_subject' => 'แจ้งเตือนต้องออกประกาศตามกฎหมาย   เหลือ {days} วัน',
-    'mail_proclamation_link_label' => 'ระบบติดตามการกำกับดูแล',
+    'mail_proclamation_link_label' => 'ดูรายละเอียดกำหนด',
     'mail_proclamation_body' => <<<'TEXT'
 เรียนผู้รับผิดชอบ
 
@@ -28,7 +28,7 @@ TEXT,
 
 {deadlines}
 
-กรุณาเข้าตรวจสอบสถานะและวันแล้วเสร็จได้ที่ {link}
+กรุณาเปิดดูรายละเอียดกำหนดได้ที่ {link}
 TEXT,
 
     'published_status' => 'ประกาศแล้ว',

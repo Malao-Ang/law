@@ -10,7 +10,7 @@ class SendOversightRemindersCommand extends Command
 {
     protected $signature = 'oversight:send-reminders {--dry-run : List reminders without sending email}';
 
-    protected $description = 'Email primary and backup contacts 30, 14, and 7 days before an oversight deadline.';
+    protected $description = 'Email primary and backup contacts for due, missed, and overdue oversight reminders.';
 
     public function handle(OversightService $oversight, OversightReminderDispatcher $mailer): int
     {

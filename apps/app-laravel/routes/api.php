@@ -1,28 +1,35 @@
 <?php
 
+use App\Http\Controllers\Api\AdminLawCommentController;
 use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\AuthController;
-use App\Http\Controllers\Api\ExportController;
-use App\Http\Controllers\Api\MinioTestController;
+use App\Http\Controllers\Api\DocumentFileController;
 use App\Http\Controllers\Api\EsignCallbackController;
 use App\Http\Controllers\Api\EsignController;
-use App\Http\Controllers\Api\ReportController;
+use App\Http\Controllers\Api\ExecutiveDashboardController;
+use App\Http\Controllers\Api\ExportController;
 use App\Http\Controllers\Api\HealthController;
-use App\Http\Controllers\Api\DocumentFileController;
 use App\Http\Controllers\Api\ImageController;
+use App\Http\Controllers\Api\LawCommentController;
 use App\Http\Controllers\Api\LawSearchController;
 use App\Http\Controllers\Api\LawSuggestController;
 use App\Http\Controllers\Api\LookupController;
 use App\Http\Controllers\Api\MasterDataController;
+use App\Http\Controllers\Api\MinioTestController;
+use App\Http\Controllers\Api\OriginalPdfExportController;
 use App\Http\Controllers\Api\OversightController;
 use App\Http\Controllers\Api\OversightMailController;
+use App\Http\Controllers\Api\PdfExportController;
 use App\Http\Controllers\Api\PermissionDirectoryController;
 use App\Http\Controllers\Api\PermissionGroupController;
 use App\Http\Controllers\Api\PipelineCallbackController;
-use App\Http\Controllers\Api\PdfExportController;
 use App\Http\Controllers\Api\RelatedDocumentsZipController;
+use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\ReviewController;
+use App\Http\Controllers\Api\UnitController;
 use App\Http\Controllers\Api\UploadController;
+use App\Http\Controllers\Api\UserController;
+use App\Http\Controllers\Api\UserSearchController;
 use App\Http\Controllers\Api\WordExportController;
 use App\Http\Middleware\NotInProduction;
 use Illuminate\Support\Facades\Route;
@@ -45,7 +52,7 @@ Route::post('/auth/active-unit', [AuthController::class, 'activeUnit']);
 
 // Dedicated unit master routes precede the generic single-sequence master controller.
 foreach (['units', 'master-data/unit'] as $unitPrefix) {
-    Route::prefix($unitPrefix)->controller(\App\Http\Controllers\Api\UnitController::class)->group(function (): void {
+    Route::prefix($unitPrefix)->controller(UnitController::class)->group(function (): void {
         Route::get('/', 'index');
         Route::post('/', 'store');
         Route::get('/{code}', 'show');
@@ -55,32 +62,37 @@ foreach (['units', 'master-data/unit'] as $unitPrefix) {
         Route::delete('/{code}', 'destroy');
     });
 }
-Route::post('/units/sync-faculties', [\App\Http\Controllers\Api\UnitController::class, 'syncFaculties']);
-Route::post('/units/sync-faculties/apply', [\App\Http\Controllers\Api\UnitController::class, 'applyFaculties']);
-Route::get('/units/{code}/members', [\App\Http\Controllers\Api\UnitController::class, 'members']);
-Route::put('/units/{code}/members', [\App\Http\Controllers\Api\UnitController::class, 'updateMembers']);
-Route::put('/units/{code}/members/{username}', [\App\Http\Controllers\Api\UnitController::class, 'updateMember']);
-Route::delete('/units/{code}/members/{username}', [\App\Http\Controllers\Api\UnitController::class, 'removeMember']);
-Route::get('/users/search', \App\Http\Controllers\Api\UserSearchController::class);
+Route::post('/units/sync-faculties', [UnitController::class, 'syncFaculties']);
+Route::post('/units/sync-faculties/apply', [UnitController::class, 'applyFaculties']);
+Route::get('/units/{code}/members', [UnitController::class, 'members']);
+Route::put('/units/{code}/members', [UnitController::class, 'updateMembers']);
+Route::put('/units/{code}/members/{username}', [UnitController::class, 'updateMember']);
+Route::delete('/units/{code}/members/{username}', [UnitController::class, 'removeMember']);
+Route::get('/users/search', UserSearchController::class);
 
 Route::get('/reports/summary', [ReportController::class, 'summary']);
 Route::get('/oversight/summary', [OversightController::class, 'summary'])->middleware('auth.session');
-Route::get('/dashboard/executive', [\App\Http\Controllers\Api\ExecutiveDashboardController::class, 'summary'])->middleware('auth.session');
+Route::get('/dashboard/executive', [ExecutiveDashboardController::class, 'summary'])->middleware('auth.session');
 Route::get('/oversight/mail', [OversightMailController::class, 'show'])->middleware('auth.session');
 Route::put('/oversight/mail', [OversightMailController::class, 'update'])->middleware('auth.session');
 Route::post('/oversight/mail/send', [OversightMailController::class, 'send'])->middleware('auth.session');
+Route::get('/oversight/mail/history', [OversightMailController::class, 'history'])->middleware('auth.session');
+Route::get('/oversight/notice/{documentId}', [OversightMailController::class, 'notice'])
+    ->middleware('signed')
+    ->where('documentId', '[A-Za-z0-9_\-]+')
+    ->name('oversight.notice');
 Route::put('/oversight/{documentId}', [OversightController::class, 'update'])->middleware('auth.session');
-Route::get('/laws/{documentId}/comments', [\App\Http\Controllers\Api\LawCommentController::class, 'index'])->defaults('document_context', 'public');
-Route::post('/laws/{documentId}/comments', [\App\Http\Controllers\Api\LawCommentController::class, 'store'])->defaults('document_context', 'public');
-Route::post('/laws/{documentId}/comments/{commentId}/reply', [\App\Http\Controllers\Api\LawCommentController::class, 'reply'])->defaults('document_context', 'public');
-Route::get('/laws/{documentId}/comments/{commentId}/files/{fileId}', [\App\Http\Controllers\Api\LawCommentController::class, 'file'])->defaults('document_context', 'public');
+Route::get('/laws/{documentId}/comments', [LawCommentController::class, 'index'])->defaults('document_context', 'public');
+Route::post('/laws/{documentId}/comments', [LawCommentController::class, 'store'])->defaults('document_context', 'public');
+Route::post('/laws/{documentId}/comments/{commentId}/reply', [LawCommentController::class, 'reply'])->defaults('document_context', 'public');
+Route::get('/laws/{documentId}/comments/{commentId}/files/{fileId}', [LawCommentController::class, 'file'])->defaults('document_context', 'public');
 Route::middleware('auth.session')->prefix('admin/comments')->group(function (): void {
-    Route::get('/', [\App\Http\Controllers\Api\AdminLawCommentController::class, 'index']);
-    Route::get('/{commentId}', [\App\Http\Controllers\Api\AdminLawCommentController::class, 'show']);
-    Route::post('/{commentId}/reply', [\App\Http\Controllers\Api\AdminLawCommentController::class, 'reply']);
-    Route::patch('/{commentId}/visibility', [\App\Http\Controllers\Api\AdminLawCommentController::class, 'visibility']);
-    Route::post('/{commentId}/archive', [\App\Http\Controllers\Api\AdminLawCommentController::class, 'archive']);
-    Route::get('/{commentId}/files/{fileId}', [\App\Http\Controllers\Api\AdminLawCommentController::class, 'file']);
+    Route::get('/', [AdminLawCommentController::class, 'index']);
+    Route::get('/{commentId}', [AdminLawCommentController::class, 'show']);
+    Route::post('/{commentId}/reply', [AdminLawCommentController::class, 'reply']);
+    Route::patch('/{commentId}/visibility', [AdminLawCommentController::class, 'visibility']);
+    Route::post('/{commentId}/archive', [AdminLawCommentController::class, 'archive']);
+    Route::get('/{commentId}/files/{fileId}', [AdminLawCommentController::class, 'file']);
 });
 Route::post('/laws/search', [LawSearchController::class, 'search'])->defaults('document_context', 'public');
 Route::get('/laws/facets', [LawSearchController::class, 'facets'])->defaults('document_context', 'public');
@@ -130,7 +142,7 @@ Route::post('/documents/{documentId}/pages/{pageNo}/reprocess', [ReviewControlle
 Route::post('/documents/{documentId}/export', [ExportController::class, 'store'])->middleware('auth.session');
 Route::get('/documents/{documentId}/export-pdf/preview', [PdfExportController::class, 'preview'])->middleware('doc.read');
 Route::post('/documents/{documentId}/export-pdf', [PdfExportController::class, 'store'])->middleware('auth.session');
-Route::post('/documents/{documentId}/export-pdf-original', [\App\Http\Controllers\Api\OriginalPdfExportController::class, 'store'])->middleware('auth.session');
+Route::post('/documents/{documentId}/export-pdf-original', [OriginalPdfExportController::class, 'store'])->middleware('auth.session');
 Route::post('/documents/{documentId}/export-word', [WordExportController::class, 'store'])->middleware('auth.session');
 Route::post('/documents/{documentId}/esign/upload', [EsignController::class, 'upload'])->middleware('auth.session');
 Route::post('/documents/{documentId}/esign/send', [EsignController::class, 'send'])->middleware('auth.session');
@@ -176,10 +188,12 @@ Route::prefix('public/documents/{documentId}')->middleware('doc.read')->group(fu
         '/pages/{pageNo}/image' => [ImageController::class, 'showPage'],
         '/esign/signed-pdf' => [EsignController::class, 'signedPdf'],
         '/export-pdf/preview' => [PdfExportController::class, 'preview'],
-    ] as $path => $handler) Route::get($path, $handler)->defaults('document_context', 'public');
+    ] as $path => $handler) {
+        Route::get($path, $handler)->defaults('document_context', 'public');
+    }
 });
 
-Route::get('/users', [\App\Http\Controllers\Api\UserController::class, 'index']);
-Route::get('/users/{username}', [\App\Http\Controllers\Api\UserController::class, 'show']);
-Route::patch('/users/{username}/disabled', [\App\Http\Controllers\Api\UserController::class, 'disabled']);
-Route::post('/users/{username}/mfa/reset', [\App\Http\Controllers\Api\UserController::class, 'resetMfa']);
+Route::get('/users', [UserController::class, 'index']);
+Route::get('/users/{username}', [UserController::class, 'show']);
+Route::patch('/users/{username}/disabled', [UserController::class, 'disabled']);
+Route::post('/users/{username}/mfa/reset', [UserController::class, 'resetMfa']);

@@ -5,6 +5,7 @@ import { useAuthStore } from '../stores/authStore';
 const PublicHomePage = () => import('../pages/public/PublicHomePage.vue');
 const LawDatabasePage = () => import('../pages/public/LawDatabasePage.vue');
 const LoginPage = () => import('../pages/auth/LoginPage.vue');
+const OversightNoticePage = () => import('../pages/public/OversightNoticePage.vue');
 const AdminDashboardPage = () => import('../pages/admin/AdminDashboardPage.vue');
 const AdminLawListPage = () => import('../pages/admin/AdminLawListPage.vue');
 const AdminUploadPage = () => import('../pages/admin/AdminUploadPage.vue');
@@ -89,6 +90,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/law/relations/:documentId?', name: 'public-show-relations', component: PublicShowRelationsPage, props: true, meta: { bareLayout: true } },
   { path: '/law/:documentId/comments', name: 'law-comments', component: LawCommentsPage, props: true, meta: { bareLayout: true } },
   { path: '/law/:documentId', name: 'law', component: LawPage, props: true, meta: { bareLayout: true } },
+  { path: '/oversight/notice/:documentId', name: 'oversight-notice', component: OversightNoticePage, props: true, meta: { bareLayout: true } },
   // Dev-only MinIO test page   excluded from production builds.
   ...(import.meta.env.DEV
     ? [{ path: '/dev/minio', name: 'dev-minio', component: MinioTestPage, meta: { bareLayout: false } } as RouteRecordRaw]
