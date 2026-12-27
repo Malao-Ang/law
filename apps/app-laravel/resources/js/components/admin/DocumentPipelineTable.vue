@@ -174,6 +174,7 @@ import { computed, onMounted, onBeforeUnmount, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import Swal from 'sweetalert2';
 import { deleteDocument, listDocuments } from '../../api/client';
+import { warnActiveChildrenBeforeDelete } from '../../utils/activeChildWarning';
 import type { DocumentListItem } from '../../types/document';
 import { useSnackbarStore } from '../../stores/snackbarStore';
 import { formatThaiDateNumeric } from '../../utils/thaiDate';
@@ -345,6 +346,17 @@ function rowActionLabel(row: Row): string {
 }
 
 async function confirmDelete(row: Row): Promise<void> {
+  deletingId.value = row.documentId;
+  try {
+    if (!await warnActiveChildrenBeforeDelete(row.documentId, typeLabel, () => {
+      deletingId.value = null;
+    })) {
+      return;
+    }
+  } finally {
+    deletingId.value = null;
+  }
+
   const confirmed = await Swal.fire({
     icon: 'warning',
     title: 'ลบประวัติอัปโหลด?',

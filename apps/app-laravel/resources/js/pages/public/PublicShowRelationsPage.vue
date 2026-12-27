@@ -138,7 +138,7 @@
                   rounded="pill"
                 >
                   <v-icon start icon="mdi-circle" size="8" />
-                  {{ law.metaStatus || law.workflowStage }}
+                  {{ law.metaStatus ? statusLabel(law.metaStatus) : law.workflowStage }}
                 </v-chip>
               </td>
               <td class="text-caption">{{ law.editedAt }}</td>
@@ -192,7 +192,7 @@
             rounded="lg"
           >
             <v-icon start icon="mdi-circle" size="8" />
-            {{ selectedRow.metaStatus || selectedRow.workflowStage }}
+            {{ selectedRow.metaStatus ? statusLabel(selectedRow.metaStatus) : selectedRow.workflowStage }}
           </v-chip>
           <v-spacer />
           <v-btn
