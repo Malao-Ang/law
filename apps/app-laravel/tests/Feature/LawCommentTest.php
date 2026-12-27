@@ -358,6 +358,65 @@ class LawCommentTest extends TestCase
             ->assertJsonPath('items.0.reply.body', 'รับความเห็นแล้ว จะเผยแพร่คำตอบ');
     }
 
+    public function test_origin_and_forwarded_reply_drafts_do_not_overwrite_each_other(): void
+    {
+        $owner = $this->unitCodeByName('กองกฎหมาย');
+        $guestUnit = $this->unitCodeByName('กองกลาง');
+        app(ReviewStore::class)->setStatus($this->documentId, ['owner_unit_code' => $owner, 'status' => 'done']);
+
+        $this->user('alice', 'Alice');
+        $this->unitStaff('legal', 'เจ้าของกฎหมาย', $owner);
+        $this->unitStaff('central', 'กองกลาง', $guestUnit);
+
+        $created = $this->as('alice')->post($this->uri(), [
+            'type' => 'question',
+            'body' => 'ขอให้ทั้งสองฝั่งร่างคำตอบ',
+            'visibility' => 'public',
+        ])->assertCreated()->json('comment');
+        $commentId = $created['id'];
+
+        $this->asUnit('legal', $owner)->post('/api/admin/comments/'.$commentId.'/reply', [
+            'body' => 'ส่งให้กองกลางช่วยตรวจ',
+            'forward_for_review' => '1',
+            'forward_unit_codes' => [$guestUnit],
+            'as_draft' => '0',
+        ])->assertOk();
+
+        $this->asUnit('legal', $owner)->post('/api/admin/comments/'.$commentId.'/reply', [
+            'body' => 'ร่างของหน่วยงานต้นทาง',
+            'visibility' => 'private',
+            'forward_for_review' => '0',
+            'as_draft' => '1',
+        ])->assertOk()
+            ->assertJsonPath('comment.reply_draft.body', 'ร่างของหน่วยงานต้นทาง');
+
+        $this->asUnit('central', $guestUnit)->post('/api/admin/comments/'.$commentId.'/reply', [
+            'body' => 'ร่างของหน่วยงานที่ถูกส่งต่อ',
+            'as_draft' => '1',
+        ])->assertOk()
+            ->assertJsonPath('comment.reply_draft.body', 'ร่างของหน่วยงานที่ถูกส่งต่อ');
+
+        $this->asUnit('legal', $owner)->getJson('/api/admin/comments/'.$commentId)
+            ->assertOk()
+            ->assertJsonPath('comment.reply_draft.body', 'ร่างของหน่วยงานต้นทาง');
+
+        $this->asUnit('central', $guestUnit)->getJson('/api/admin/comments/'.$commentId)
+            ->assertOk()
+            ->assertJsonPath('comment.reply_draft.body', 'ร่างของหน่วยงานที่ถูกส่งต่อ');
+
+        $this->asUnit('legal', $owner)->post('/api/admin/comments/'.$commentId.'/reply', [
+            'body' => 'ต้นทางส่งคำตอบแล้ว',
+            'visibility' => 'private',
+            'forward_for_review' => '0',
+            'as_draft' => '0',
+        ])->assertOk()
+            ->assertJsonPath('comment.reply_draft', null);
+
+        $this->asUnit('central', $guestUnit)->getJson('/api/admin/comments/'.$commentId)
+            ->assertOk()
+            ->assertJsonPath('comment.reply_draft.body', 'ร่างของหน่วยงานที่ถูกส่งต่อ');
+    }
+
     public function test_staff_publish_sets_comment_visibility(): void
     {
         $this->user('alice', 'Alice');

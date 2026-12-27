@@ -480,7 +480,9 @@ final class LawCommentService
         $now = now()->toIso8601String();
         $asDraft = (bool) ($input['as_draft'] ?? false);
         $docsForAccess = $this->documentIndex([(string) ($comment['document_id'] ?? '')]);
-        $origin = $this->isOriginCommentManager($request, $docsForAccess[(string) ($comment['document_id'] ?? '')] ?? null);
+        $doc = $docsForAccess[(string) ($comment['document_id'] ?? '')] ?? null;
+        $origin = $this->isOriginCommentManager($request, $doc);
+        $draftSlot = $this->replyDraftSlot($request, $doc);
         $forward = (bool) ($input['forward_for_review'] ?? false);
         $forwardCodes = $input['forward_unit_codes'] ?? [];
         // ฝั่งที่ถูกส่งต่อคุยภายในต่อได้ แต่ยังไม่เผยแพร่เอง ให้หน่วยงานต้นทางเป็นผู้ยืนยัน
@@ -504,11 +506,18 @@ final class LawCommentService
                 'author_username' => (string) $staff['username'],
                 'updated_at' => $now,
             ];
-            $this->comments->update($commentId, [
-                'reply_draft' => $draft,
+            $drafts = is_array($comment['reply_drafts'] ?? null) ? $comment['reply_drafts'] : [];
+            $drafts[$draftSlot] = $draft;
+            $fields = [
+                'reply_drafts.'.$draftSlot => $draft,
                 'updated_at' => $now,
-            ]);
-            $comment['reply_draft'] = $draft;
+            ];
+            if ($this->legacyDraftBelongsToViewer($comment, $staff)) {
+                $fields['reply_draft'] = null;
+                $comment['reply_draft'] = null;
+            }
+            $this->comments->update($commentId, $fields);
+            $comment['reply_drafts'] = $drafts;
             $comment['updated_at'] = $now;
             $docs = $this->documentIndex([(string) ($comment['document_id'] ?? '')]);
 
@@ -549,11 +558,16 @@ final class LawCommentService
         ];
         $replies[] = $entry;
 
+        $drafts = is_array($comment['reply_drafts'] ?? null) ? $comment['reply_drafts'] : [];
+        unset($drafts[$draftSlot]);
         $fields = [
             'replies' => $replies,
-            'reply_draft' => null,
+            'reply_drafts.'.$draftSlot => null,
             'updated_at' => $now,
         ];
+        if ($this->legacyDraftBelongsToViewer($comment, $staff) || ! is_array($comment['reply_draft'] ?? null)) {
+            $fields['reply_draft'] = null;
+        }
 
         if (! $forward) {
             $fields['reply'] = [
@@ -580,8 +594,12 @@ final class LawCommentService
         }
 
         foreach ($fields as $key => $value) {
+            if (str_contains($key, '.')) {
+                continue;
+            }
             $comment[$key] = $value;
         }
+        $comment['reply_drafts'] = $drafts;
 
         $docs = $this->documentIndex([(string) ($comment['document_id'] ?? '')]);
 
@@ -1121,7 +1139,7 @@ final class LawCommentService
             ];
         }
 
-        $draft = is_array($comment['reply_draft'] ?? null) ? $comment['reply_draft'] : null;
+        $draft = $this->replyDraftForViewer($comment, $viewer, $request, $doc);
         $base['replies'] = $replies;
         $base['reply_draft'] = $draft === null ? null : [
             'body' => (string) ($draft['body'] ?? ''),
@@ -1253,8 +1271,8 @@ final class LawCommentService
                 }
             }
         }
-        if (is_array($comment['reply_draft'] ?? null)) {
-            foreach ((array) ($comment['reply_draft']['attachments'] ?? []) as $file) {
+        foreach ($this->storedReplyDrafts($comment) as $draft) {
+            foreach ((array) ($draft['attachments'] ?? []) as $file) {
                 if (is_array($file)) {
                     $files[] = $file;
                 }
@@ -1262,6 +1280,79 @@ final class LawCommentService
         }
 
         return $files;
+    }
+
+    /**
+     * ร่างคำตอบแยกตามฝั่ง เพื่อไม่ให้ต้นทางกับหน่วยงานที่ถูกส่งต่อทับกัน
+     *
+     * @param  array<string, mixed>|null  $doc
+     */
+    private function replyDraftSlot(Request $request, ?array $doc): string
+    {
+        if ($this->isOriginCommentManager($request, $doc)) {
+            return 'origin';
+        }
+        $unit = preg_replace('/[^A-Za-z0-9_]/', '', $this->activeUnitCode($request)) ?? '';
+
+        return $unit !== '' ? 'unit_'.$unit : 'forwarded';
+    }
+
+    /**
+     * @param  array<string, mixed>  $comment
+     * @param  array<string, mixed>|null  $viewer
+     * @param  array<string, mixed>|null  $doc
+     * @return array<string, mixed>|null
+     */
+    private function replyDraftForViewer(array $comment, ?array $viewer, ?Request $request, ?array $doc): ?array
+    {
+        if ($request !== null) {
+            $slot = $this->replyDraftSlot($request, $doc);
+            $drafts = is_array($comment['reply_drafts'] ?? null) ? $comment['reply_drafts'] : [];
+            if (is_array($drafts[$slot] ?? null)) {
+                return $drafts[$slot];
+            }
+        }
+
+        $legacy = is_array($comment['reply_draft'] ?? null) ? $comment['reply_draft'] : null;
+        if ($legacy === null || ! $this->legacyDraftBelongsToViewer($comment, $viewer)) {
+            return null;
+        }
+
+        return $legacy;
+    }
+
+    /**
+     * @param  array<string, mixed>  $comment
+     * @param  array<string, mixed>|null  $viewer
+     */
+    private function legacyDraftBelongsToViewer(array $comment, ?array $viewer): bool
+    {
+        $legacy = is_array($comment['reply_draft'] ?? null) ? $comment['reply_draft'] : null;
+        if ($legacy === null || $viewer === null) {
+            return false;
+        }
+        $author = trim((string) ($legacy['author_username'] ?? ''));
+
+        return $author !== '' && $author === (string) ($viewer['username'] ?? '');
+    }
+
+    /**
+     * @param  array<string, mixed>  $comment
+     * @return list<array<string, mixed>>
+     */
+    private function storedReplyDrafts(array $comment): array
+    {
+        $drafts = [];
+        if (is_array($comment['reply_draft'] ?? null)) {
+            $drafts[] = $comment['reply_draft'];
+        }
+        foreach (is_array($comment['reply_drafts'] ?? null) ? $comment['reply_drafts'] : [] as $draft) {
+            if (is_array($draft)) {
+                $drafts[] = $draft;
+            }
+        }
+
+        return $drafts;
     }
 
     private function preview(string $text, int $limit): string
