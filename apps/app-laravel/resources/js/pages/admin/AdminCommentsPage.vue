@@ -73,7 +73,7 @@
           clearable
           class="comment-filters__date"
         />
-        <v-btn variant="text" color="grey" prepend-icon="mdi-close" class="text-none" @click="clearFilters">ล้างตัวกรอง</v-btn>
+        <v-btn variant="outlined" color="grey-darken-1" prepend-icon="mdi-close" class="text-none" @click="clearFilters">ล้างตัวกรอง</v-btn>
         <v-btn color="admin-primary" class="text-none" @click="search">ค้นหา</v-btn>
       </div>
       <v-divider />
@@ -96,35 +96,44 @@
           <tr v-if="!loading && items.length === 0">
             <td colspan="8" class="text-center text-medium-emphasis py-8">ไม่พบความคิดเห็น</td>
           </tr>
-          <tr v-for="item in items" :key="item.id">
-            <td class="text-center font-weight-medium text-no-wrap">{{ tableValue(item.code) }}</td>
+          <template v-for="row in tableRows" :key="row.key">
+          <tr v-if="row.kind === 'group'" class="comment-group-row">
+            <td colspan="8">
+              <div class="d-flex align-center justify-space-between flex-wrap ga-2">
+                <strong>{{ row.name }}</strong>
+                <span class="text-caption text-medium-emphasis">{{ row.total }} รายการ</span>
+              </div>
+            </td>
+          </tr>
+          <tr v-else-if="row.item">
+            <td class="text-center font-weight-medium text-no-wrap">{{ tableValue(row.item.code) }}</td>
             <td>
-              <div class="font-weight-medium">{{ tableValue(item.author_name) }}</div>
-              <div class="text-caption text-medium-emphasis">{{ formatThaiDateShort(item.created_at) }}</div>
+              <div class="font-weight-medium">{{ tableValue(row.item.author_name) }}</div>
+              <div class="text-caption text-medium-emphasis">{{ formatThaiDateShort(row.item.created_at) }}</div>
             </td>
             <td>
-              <v-chip size="small" variant="tonal" color="admin-primary" class="mb-1">{{ item.type_label }}</v-chip>
-              <div class="text-body-2 comment-preview">{{ tableValue(item.body_preview || item.body) }}</div>
-              <div v-if="item.attachment_count" class="text-caption text-medium-emphasis d-flex align-center ga-1 mt-1">
+              <v-chip size="small" variant="tonal" color="admin-primary" class="mb-1">{{ row.item.type_label }}</v-chip>
+              <div class="text-body-2 comment-preview">{{ tableValue(row.item.body_preview || row.item.body) }}</div>
+              <div v-if="row.item.attachment_count" class="text-caption text-medium-emphasis d-flex align-center ga-1 mt-1">
                 <v-icon icon="mdi-paperclip" size="14" />
-                {{ item.attachment_count }} ไฟล์
+                {{ row.item.attachment_count }} ไฟล์
               </div>
             </td>
             <td>
-              <div class="font-weight-medium">{{ tableValue(item.document_title) }}</div>
-              <div v-if="item.section_ref" class="text-caption text-medium-emphasis">{{ item.section_ref }}</div>
+              <div class="font-weight-medium">{{ tableValue(row.item.document_title) }}</div>
+              <div v-if="row.item.section_ref" class="text-caption text-medium-emphasis">{{ row.item.section_ref }}</div>
             </td>
-            <td>{{ tableValue(item.unit_name || item.agency) }}</td>
+            <td>{{ tableValue(row.item.unit_name || row.item.agency) }}</td>
             <td class="text-center">
-              <v-chip size="small" :color="statusColor(item.status)" variant="tonal">{{ item.status_label }}</v-chip>
+              <v-chip size="small" :color="statusColor(row.item.status)" variant="tonal">{{ row.item.status_label }}</v-chip>
             </td>
             <td class="text-center">
               <v-chip
                 size="small"
-                :color="item.visibility === 'public' ? 'success' : 'grey'"
-                :variant="item.visibility === 'public' ? 'tonal' : 'outlined'"
+                :color="row.item.visibility === 'public' ? 'success' : 'grey'"
+                :variant="row.item.visibility === 'public' ? 'tonal' : 'outlined'"
               >
-                {{ item.visibility === 'public' ? 'Public' : 'Private' }}
+                {{ row.item.visibility === 'public' ? 'Public' : 'Private' }}
               </v-chip>
             </td>
             <td class="text-center">
@@ -134,12 +143,13 @@
                 color="admin-primary"
                 class="text-none"
                 prepend-icon="mdi-file-document-outline"
-                :to="`/admin/comments/${encodeURIComponent(item.id)}`"
+                :to="`/admin/comments/${encodeURIComponent(row.item.id)}`"
               >
                 เปิดรายการ
               </v-btn>
             </td>
           </tr>
+          </template>
         </tbody>
       </v-table>
       <div class="pa-4 d-flex align-center justify-space-between flex-wrap ga-2">
@@ -158,6 +168,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { fetchAdminComments } from '../../api/lawComments';
 import AdminStatCard from '../../components/admin/AdminStatCard.vue';
 import AppShell from '../../components/shared/AppShell.vue';
+import { useAuthStore } from '../../stores/authStore';
 import type { AdminLawComment, LawCommentStatus, LawCommentType } from '../../types/lawComment';
 import { COMMENT_STATUS_META, COMMENT_TYPES } from '../../types/lawComment';
 import { formatThaiDateShort } from '../../utils/thaiDate';
@@ -165,6 +176,7 @@ import { tableValue } from '../../utils/tableValue';
 
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
 
 const loading = ref(false);
 const error = ref('');
@@ -197,6 +209,26 @@ const statCards = computed(() => [
 
 const rangeFrom = computed(() => (total.value === 0 ? 0 : (page.value - 1) * 20 + 1));
 const rangeTo = computed(() => Math.min(page.value * 20, total.value));
+const groupByUnit = computed(() => auth.is_super_admin && !filters.unit);
+const tableRows = computed(() => {
+  if (!groupByUnit.value) {
+    return items.value.map((item) => ({ kind: 'item' as const, key: item.id, item }));
+  }
+  const buckets = new Map<string, AdminLawComment[]>();
+  for (const item of items.value) {
+    const key = item.unit_code || '_none';
+    buckets.set(key, [...(buckets.get(key) ?? []), item]);
+  }
+  const rows: Array<{ kind: 'group' | 'item'; key: string; name?: string; total?: number; item?: AdminLawComment }> = [];
+  for (const [code, groupItems] of buckets) {
+    const name = groupItems[0]?.unit_name || groupItems[0]?.agency || 'ไม่ระบุหน่วยงาน';
+    rows.push({ kind: 'group', key: `group-${code}`, name, total: groupItems.length });
+    for (const item of groupItems) {
+      rows.push({ kind: 'item', key: item.id, item });
+    }
+  }
+  return rows;
+});
 
 function statusColor(status: string): string {
   return COMMENT_STATUS_META[status as LawCommentStatus]?.color ?? 'grey';
@@ -304,5 +336,9 @@ onMounted(() => {
 .comment-table :deep(tbody td) {
   padding-block: 14px;
   vertical-align: top;
+}
+.comment-group-row td {
+  background: #f8fafc;
+  padding-block: 10px;
 }
 </style>

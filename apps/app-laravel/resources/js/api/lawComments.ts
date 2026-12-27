@@ -6,6 +6,7 @@ import type {
   LawCommentList,
   LawCommentStatus,
   LawCommentType,
+  LawCommentUnit,
   LawCommentVisibility,
 } from '../types/lawComment';
 
@@ -40,6 +41,7 @@ export interface AdminReplyInput {
   body: string;
   visibility?: LawCommentVisibility;
   forwardForReview?: boolean;
+  forwardUnitCodes?: string[];
   asDraft?: boolean;
   files?: File[];
 }
@@ -102,8 +104,8 @@ export function fetchAdminComments(query: AdminCommentQuery = {}): Promise<Admin
   return jsonRequest<AdminLawCommentList>(`${adminPath()}${search ? `?${search}` : ''}`);
 }
 
-export function fetchAdminComment(commentId: string): Promise<{ comment: AdminLawComment }> {
-  return jsonRequest<{ comment: AdminLawComment }>(adminPath(commentId));
+export function fetchAdminComment(commentId: string): Promise<{ comment: AdminLawComment; units: LawCommentUnit[] }> {
+  return jsonRequest<{ comment: AdminLawComment; units: LawCommentUnit[] }>(adminPath(commentId));
 }
 
 export function replyAdminComment(commentId: string, input: AdminReplyInput): Promise<{ comment: AdminLawComment }> {
@@ -112,6 +114,7 @@ export function replyAdminComment(commentId: string, input: AdminReplyInput): Pr
   form.append('visibility', input.visibility ?? 'public');
   form.append('forward_for_review', input.forwardForReview ? '1' : '0');
   form.append('as_draft', input.asDraft ? '1' : '0');
+  (input.forwardUnitCodes ?? []).forEach((code) => form.append('forward_unit_codes[]', code));
   (input.files ?? []).forEach((file) => form.append('attachments[]', file));
 
   return jsonRequest<{ comment: AdminLawComment }>(`${adminPath(commentId)}/reply`, { method: 'POST', body: form });

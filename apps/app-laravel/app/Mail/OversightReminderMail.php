@@ -31,11 +31,11 @@ class OversightReminderMail extends Mailable
         if ($this->bodyTemplate === '') {
             $this->bodyTemplate = $this->configured(
                 'mail_body',
-                "เรียนผู้รับผิดชอบ\n\nกฎหมาย {title} ใกล้ถึงกำหนดดำเนินการ\n\n{deadlines}\n\nกรุณาเข้าตรวจสอบสถานะและวันแล้วเสร็จได้ที่ {link}",
+                "เรียนผู้รับผิดชอบ\n\nกฎหมาย {title} ใกล้ถึงกำหนดดำเนินการ\n\n{deadlines}\n\nกรุณาเปิดดูรายละเอียดกำหนดได้ที่ {link}",
             );
         }
         if ($this->linkLabel === '') {
-            $this->linkLabel = $this->configured('mail_link_label', 'ระบบติดตามการกำกับดูแล');
+            $this->linkLabel = $this->configured('mail_link_label', 'ดูรายละเอียดกำหนด');
         }
 
         $this->bodyHtml = $this->renderBody();

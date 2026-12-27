@@ -16,6 +16,11 @@ export interface LawCommentReply {
   attachments?: LawCommentAttachment[];
 }
 
+export interface LawCommentUnit {
+  code: string;
+  name: string;
+}
+
 export interface LawCommentReplyVersion {
   id: string;
   version: number;
@@ -25,6 +30,7 @@ export interface LawCommentReplyVersion {
   status: 'draft' | 'pending_review' | 'published' | string;
   visibility: LawCommentVisibility;
   attachments: LawCommentAttachment[];
+  forward_units?: LawCommentUnit[];
   is_latest: boolean;
 }
 
@@ -32,6 +38,7 @@ export interface LawCommentReplyDraft {
   body: string;
   visibility: LawCommentVisibility;
   forward_for_review: boolean;
+  forward_units?: LawCommentUnit[];
   updated_at: string;
   attachments: LawCommentAttachment[];
 }
@@ -67,6 +74,11 @@ export interface AdminLawComment extends LawComment {
   body_preview?: string;
   replies?: LawCommentReplyVersion[];
   reply_draft?: LawCommentReplyDraft | null;
+  comment_side?: 'origin' | 'forwarded';
+  can_reply?: boolean;
+  can_publish?: boolean;
+  can_archive?: boolean;
+  can_change_visibility?: boolean;
   archive_reason?: string | null;
   archived_at?: string | null;
   visibility_history?: Array<{
@@ -107,7 +119,8 @@ export interface AdminLawCommentList {
   };
   types: Record<string, string>;
   statuses: Record<string, string>;
-  units: Array<{ code: string; name: string }>;
+  units: LawCommentUnit[];
+  unit_groups?: Array<LawCommentUnit & { total: number; pending: number }>;
 }
 
 export const COMMENT_TYPES: Array<{ value: LawCommentType; label: string }> = [

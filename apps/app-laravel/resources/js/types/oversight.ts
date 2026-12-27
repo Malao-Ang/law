@@ -128,6 +128,27 @@ export interface OversightMailSendResult {
   emails?: string[];
 }
 
+export interface OversightMailHistoryItem {
+  id: string;
+  at: string;
+  document_id: string;
+  title: string;
+  channel: string;
+  emails: string[];
+  trigger: string;
+  result: string;
+  message: string;
+  actor_name: string;
+  actor_username: string;
+}
+
+export interface OversightNotice {
+  title: string;
+  status: string | null;
+  closed: boolean;
+  hits: Array<{ label: string; display_date: string; days_left: number }>;
+}
+
 export interface OversightUpdatePayload {
   primary: OversightContact;
   backup: OversightContact;

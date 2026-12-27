@@ -6,6 +6,10 @@
   >
     <v-alert type="info" variant="tonal" class="mb-4" density="comfortable">
       ระบบส่งอัตโนมัติทุกวันเวลา 08:00 น. ตามรอบแจ้งเตือนที่กำหนดในข้อความอีเมล
+      หากวันนั้นระบบไม่ทำงาน จะส่งย้อนหลังในวันถัดไป และฉบับที่เลยกำหนดจะได้รับการเตือนอีกครั้ง
+    </v-alert>
+    <v-alert v-if="!canEditTemplate" type="info" variant="tonal" class="mb-4" density="compact">
+      แก้ไขข้อความอีเมลได้เฉพาะ Super Admin ผู้ดูแลคนอื่นดูตัวอย่าง ส่งเมล และดูประวัติการส่งได้
     </v-alert>
 
     <v-alert v-if="loadError" type="error" variant="tonal" class="mb-4" density="compact">{{ loadError }}</v-alert>
@@ -15,8 +19,8 @@
         <v-card border rounded="lg">
           <div class="pa-4 d-flex align-center flex-wrap ga-3">
             <span class="text-subtitle-1 font-weight-bold flex-grow-1">ข้อความอีเมล</span>
-            <v-btn variant="text" class="text-none" :disabled="loading" @click="restoreDefaults">คืนค่าเริ่มต้น</v-btn>
-            <v-btn color="admin-primary" class="text-none" :loading="saving" :disabled="!dirty" @click="save">
+            <v-btn v-if="canEditTemplate" variant="text" class="text-none" :disabled="loading" @click="restoreDefaults">คืนค่าเริ่มต้น</v-btn>
+            <v-btn v-if="canEditTemplate" color="admin-primary" class="text-none" :loading="saving" :disabled="!dirty" @click="save">
               บันทึก
             </v-btn>
           </div>
@@ -28,7 +32,7 @@
               <v-chip
                 v-for="day in reminderDays"
                 :key="day"
-                closable
+                :closable="canEditTemplate"
                 color="admin-primary"
                 variant="tonal"
                 @click:close="removeDay(day)"
@@ -37,7 +41,7 @@
               </v-chip>
               <span v-if="reminderDays.length === 0" class="text-body-2 text-medium-emphasis">ยังไม่ระบุรอบแจ้งเตือน</span>
             </div>
-            <div class="d-flex align-center ga-2 mb-6">
+            <div v-if="canEditTemplate" class="d-flex align-center ga-2 mb-6">
               <v-text-field
                 v-model="dayDraft"
                 type="number"
@@ -83,8 +87,9 @@
               maxlength="180"
               hint="ใช้ {title} และ {days} ได้"
               persistent-hint
+              :readonly="!canEditTemplate"
             />
-            <div class="d-flex flex-wrap ga-2 mb-4">
+            <div v-if="canEditTemplate" class="d-flex flex-wrap ga-2 mb-4">
               <v-chip
                 v-for="token in subjectTokens"
                 :key="token"
@@ -105,8 +110,9 @@
               auto-grow
               counter="4000"
               maxlength="4000"
+              :readonly="!canEditTemplate"
             />
-            <div class="d-flex flex-wrap ga-2 mb-4">
+            <div v-if="canEditTemplate" class="d-flex flex-wrap ga-2 mb-4">
               <v-chip
                 v-for="item in settings.placeholders"
                 :key="item.token"
@@ -128,6 +134,7 @@
               maxlength="120"
               hint="แทนที่ {link} ในข้อความ"
               persistent-hint
+              :readonly="!canEditTemplate"
             />
             <v-alert v-if="missingContext" type="warning" variant="tonal" density="compact">
               ข้อความนี้ไม่มี {title} หรือ {deadlines} ผู้รับอาจไม่เห็นว่าเป็นกฎหมายฉบับใด
@@ -150,7 +157,7 @@
             <div class="text-caption text-medium-emphasis mb-1">หัวข้อ</div>
             <div class="font-weight-bold mb-4">{{ preview.subject || ' ' }}</div>
             <div class="text-caption text-medium-emphasis mb-1">ข้อความ</div>
-            <div class="mail-preview">{{ preview.body }}</div>
+            <div class="mail-preview" v-html="preview.html" />
           </v-card-text>
         </v-card>
       </v-col>
@@ -230,12 +237,52 @@
       </v-table>
     </v-card>
 
+    <v-card border rounded="lg" class="mt-4">
+      <div class="pa-4">
+        <div class="text-subtitle-1 font-weight-bold">ประวัติการส่ง</div>
+        <div class="text-caption text-medium-emphasis">ดูว่าฉบับไหนส่งถึงใคร เมื่อไร และสำเร็จหรือไม่</div>
+      </div>
+      <v-divider />
+      <v-table density="comfortable" class="admin-table">
+        <thead>
+          <tr>
+            <th class="text-center">เวลา</th>
+            <th class="text-center">กฎหมาย</th>
+            <th class="text-center">ประเภท</th>
+            <th class="text-center">ผู้รับ</th>
+            <th class="text-center">วิธีส่ง</th>
+            <th class="text-center">ผล</th>
+            <th class="text-center">ผู้ส่ง</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-if="!loading && history.length === 0">
+            <td colspan="7" class="text-center text-medium-emphasis py-6">ยังไม่มีประวัติการส่ง</td>
+          </tr>
+          <tr v-for="row in history" :key="row.id">
+            <td class="text-center text-no-wrap">{{ tableValue(formatThaiDateTime(row.at)) }}</td>
+            <td :class="isEmptyTableValue(row.title) ? 'text-center' : 'text-start'">{{ tableValue(row.title) }}</td>
+            <td class="text-center">{{ channelLabel(row.channel === 'proclamation' ? 'proclamation' : 'deadline') }}</td>
+            <td :class="isEmptyTableValue(row.emails.join(', ')) ? 'text-center' : 'text-start'">{{ tableValue(row.emails.join(', ')) }}</td>
+            <td class="text-center">{{ row.trigger === 'manual' ? 'ส่งเอง' : 'อัตโนมัติ' }}</td>
+            <td class="text-center">
+              <v-chip size="small" variant="tonal" :color="row.result === 'sent' ? 'success' : 'error'">
+                {{ row.result === 'sent' ? 'สำเร็จ' : 'ไม่สำเร็จ' }}
+              </v-chip>
+              <div v-if="row.result !== 'sent' && row.message" class="text-caption text-error mt-1">{{ row.message }}</div>
+            </td>
+            <td class="text-center">{{ tableValue(row.actor_name) }}</td>
+          </tr>
+        </tbody>
+      </v-table>
+    </v-card>
+
     <v-dialog v-model="confirmOpen" max-width="560">
       <v-card>
         <v-card-title>ส่งอีเมลแจ้งเตือน</v-card-title>
         <v-card-text>
           <p class="mb-2">{{ confirmText }}</p>
-          <p v-if="dirty" class="text-body-2 text-medium-emphasis mb-0">ระบบจะบันทึกข้อความที่แก้ไว้ก่อนส่ง</p>
+          <p v-if="dirty && canEditTemplate" class="text-body-2 text-medium-emphasis mb-0">ระบบจะบันทึกข้อความที่แก้ไว้ก่อนส่ง</p>
         </v-card-text>
         <v-card-actions>
           <v-spacer />
@@ -250,11 +297,15 @@
 <script setup lang="ts">
 import { tableValue, isEmptyTableValue } from '../../utils/tableValue';
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
-import { fetchOversightMail, saveOversightMail, sendOversightMail } from '../../api/client';
+import DOMPurify from 'dompurify';
+import { fetchOversightMail, fetchOversightMailHistory, saveOversightMail, sendOversightMail } from '../../api/client';
 import AppShell from '../../components/shared/AppShell.vue';
+import { useAuthStore } from '../../stores/authStore';
 import { useSnackbarStore } from '../../stores/snackbarStore';
+import { formatThaiDateTime } from '../../utils/thaiDate';
 import type {
   OversightMailChannel,
+  OversightMailHistoryItem,
   OversightMailItem,
   OversightMailSettings,
   OversightMailTemplate,
@@ -262,6 +313,9 @@ import type {
 
 const subjectTokens = ['{title}', '{days}'];
 const snackbar = useSnackbarStore();
+const auth = useAuthStore();
+const canEditTemplate = computed(() => auth.is_super_admin);
+const history = ref<OversightMailHistoryItem[]>([]);
 
 const emptyTemplate = (channel: OversightMailChannel): OversightMailTemplate => ({
   subject: '',
@@ -408,6 +462,7 @@ async function load(): Promise<void> {
   try {
     settings.value = await fetchOversightMail();
     applyTemplates(settings.value);
+    history.value = (await fetchOversightMailHistory()).items;
     if (!selectedKey.value && settings.value.items[0]) {
       const preferred = settings.value.items.find((item) => item.due_now && item.channel === activeChannel.value)
         ?? settings.value.items.find((item) => item.due_now)
@@ -499,7 +554,7 @@ async function confirmSend(): Promise<void> {
   sending.value = true;
   formError.value = '';
   try {
-    if (dirty.value) {
+    if (dirty.value && canEditTemplate.value) {
       if (!validateDays()) return;
       const stored = await saveOversightMail(formSnapshot());
       settings.value.templates = stored.templates;
@@ -544,7 +599,15 @@ function insertToken(field: 'subject' | 'body', token: string): void {
   });
 }
 
-function renderPreview(item: OversightMailItem | null): { subject: string; body: string } {
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+function renderPreview(item: OversightMailItem | null): { subject: string; html: string } {
   const title = item?.title ?? 'ตัวอย่างกฎหมาย';
   const hits = item?.hits?.length
     ? item.hits
@@ -555,18 +618,31 @@ function renderPreview(item: OversightMailItem | null): { subject: string; body:
         date: '',
       }];
   const days = [...new Set(hits.map((hit) => hit.days_left))].sort((a, b) => a - b).join('/');
-  const deadlines = hits
-    .map((hit) => `• ${hit.label} วันที่ ${hit.display_date} (${daysPhrase(hit.days_left)})`)
-    .join('\n');
+  const deadlines = `<ul>${hits
+    .map((hit) => `<li>${escapeHtml(hit.label)} วันที่ ${escapeHtml(hit.display_date)} (${escapeHtml(daysPhrase(hit.days_left))})</li>`)
+    .join('')}</ul>`;
   const form = activeForm.value;
-  const replace = (text: string) => text
+  const replacements: Record<string, string> = {
+    '{deadlines}': deadlines,
+    '{link}': `<a href="#">${escapeHtml(form.link_label || 'ดูรายละเอียดกำหนด')}</a>`,
+    '{title}': `<strong>${escapeHtml(title)}</strong>`,
+    '{days}': escapeHtml(days),
+  };
+  const html = form.body
+    .split(/(\{deadlines\}|\{link\}|\{title\}|\{days\})/)
+    .map((part) => replacements[part] ?? escapeHtml(part).replaceAll('\n', '<br>'))
+    .join('');
+  const subject = form.subject
     .replaceAll('{title}', title)
     .replaceAll('{days}', days)
-    .replaceAll('{deadlines}', deadlines)
-    .replaceAll('{link}', form.link_label || 'ระบบติดตามการกำกับดูแล');
+    .replace(/\s+/g, ' ')
+    .trim();
   return {
-    subject: replace(form.subject).replace(/\s+/g, ' ').trim(),
-    body: replace(form.body),
+    subject,
+    html: DOMPurify.sanitize(
+      `<div class="mail-shell"><div class="mail-shell__head">ระบบติดตามการกำกับดูแล</div><div class="mail-shell__body">${html}</div><div class="mail-shell__foot">อีเมลนี้ส่งจากระบบโดยอัตโนมัติ กรุณาเปิดลิงก์ในข้อความเพื่อดูรายละเอียดกำหนด</div></div>`,
+      { ALLOWED_TAGS: ['div', 'ul', 'li', 'a', 'strong', 'br'], ALLOWED_ATTR: ['href', 'class'] },
+    ),
   };
 }
 
@@ -595,7 +671,27 @@ function statusColor(item: OversightMailItem): string {
 }
 
 .mail-preview {
-  white-space: pre-wrap;
   line-height: 1.6;
+}
+.mail-preview :deep(.mail-shell) {
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #fff;
+}
+.mail-preview :deep(.mail-shell__head) {
+  background: #1e3a5f;
+  color: #fff;
+  font-weight: 700;
+  padding: 12px 16px;
+}
+.mail-preview :deep(.mail-shell__body) {
+  padding: 16px;
+}
+.mail-preview :deep(.mail-shell__foot) {
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 13px;
+  padding: 10px 16px;
 }
 </style>

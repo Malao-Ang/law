@@ -6,6 +6,7 @@ use App\Services\Auth\CurrentUser;
 use App\Services\Auth\DocumentAccess;
 use App\Services\Auth\MongoUserStore;
 use App\Services\MasterData\UnitStore;
+use App\Services\Permissions\PermissionStore;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -36,6 +37,7 @@ final class LawCommentService
         private readonly DocumentAccess $access,
         private readonly CurrentUser $currentUser,
         private readonly UnitStore $units,
+        private readonly PermissionStore $permissions,
     ) {}
 
     /**
@@ -115,7 +117,7 @@ final class LawCommentService
             'items' => array_map(fn (array $comment): array => $this->present($comment, $viewer), $items),
             'total' => $total,
             'counts' => $this->counts($visible, $viewer),
-            'can_reply' => $staff,
+            'can_reply' => $this->isOriginCommentManager($request, $this->documentIndex([$documentId])[$documentId] ?? null),
         ];
     }
 
@@ -137,18 +139,10 @@ final class LawCommentService
 
         $items = array_values(array_filter(
             $raw,
-            function (array $comment) use ($docs, $allowedUnits): bool {
+            function (array $comment) use ($request, $docs): bool {
                 $documentId = (string) ($comment['document_id'] ?? '');
-                $doc = $docs[$documentId] ?? null;
-                if ($allowedUnits === null) {
-                    return true;
-                }
-                if ($doc === null) {
-                    return false;
-                }
-                $unit = (string) ($doc['owner_unit_code'] ?? '');
 
-                return $unit !== '' && in_array($unit, $allowedUnits, true);
+                return $this->canAccessAdminComment($request, $comment, $docs[$documentId] ?? null);
             },
         ));
 
@@ -173,15 +167,6 @@ final class LawCommentService
         $type = $filters['type'] ?? '';
         if (isset(self::TYPES[$type])) {
             $items = array_values(array_filter($items, fn (array $comment): bool => ($comment['type'] ?? '') === $type));
-        }
-
-        $unit = trim((string) ($filters['unit'] ?? ''));
-        if ($unit !== '') {
-            $items = array_values(array_filter($items, function (array $comment) use ($docs, $unit): bool {
-                $doc = $docs[(string) ($comment['document_id'] ?? '')] ?? null;
-
-                return $doc !== null && (string) ($doc['owner_unit_code'] ?? '') === $unit;
-            }));
         }
 
         $date = trim((string) ($filters['date'] ?? ''));
@@ -211,6 +196,16 @@ final class LawCommentService
             }));
         }
 
+        $unitGroups = $this->commentUnitGroups($items, $docs);
+        $units = $this->commentFilterUnits($items, $docs, $allowedUnits);
+
+        $unit = trim((string) ($filters['unit'] ?? ''));
+        if ($unit !== '') {
+            $items = array_values(array_filter($items, function (array $comment) use ($docs, $unit): bool {
+                return $this->commentMatchesUnit($comment, $docs[(string) ($comment['document_id'] ?? '')] ?? null, $unit);
+            }));
+        }
+
         usort($items, fn (array $a, array $b): int => strcmp((string) ($b['created_at'] ?? ''), (string) ($a['created_at'] ?? '')));
 
         $total = count($items);
@@ -222,24 +217,8 @@ final class LawCommentService
         }
         $slice = array_slice($items, ($page - 1) * $perPage, $perPage);
 
-        $units = [];
-        foreach ($docs as $doc) {
-            $code = (string) ($doc['owner_unit_code'] ?? '');
-            if ($code === '' || isset($units[$code])) {
-                continue;
-            }
-            if ($allowedUnits !== null && ! in_array($code, $allowedUnits, true)) {
-                continue;
-            }
-            $units[$code] = [
-                'code' => $code,
-                'name' => (string) ($doc['unit_name'] ?? $code),
-            ];
-        }
-        usort($units, fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
-
         return [
-            'items' => array_map(fn (array $comment): array => $this->presentAdmin($comment, $viewer, $docs), $slice),
+            'items' => array_map(fn (array $comment): array => $this->presentAdmin($comment, $viewer, $docs, false, $request), $slice),
             'total' => $total,
             'page' => $page,
             'per_page' => $perPage,
@@ -248,6 +227,7 @@ final class LawCommentService
             'types' => self::TYPES,
             'statuses' => self::STATUSES,
             'units' => array_values($units),
+            'unit_groups' => $unitGroups,
         ];
     }
 
@@ -259,7 +239,29 @@ final class LawCommentService
         $viewer = $this->viewer($request);
         $docs = $this->documentIndex([(string) ($comment['document_id'] ?? '')]);
 
-        return $this->presentAdmin($comment, $viewer, $docs, true);
+        return $this->presentAdmin($comment, $viewer, $docs, true, $request);
+    }
+
+    /**
+     * @return list<array{code: string, name: string}>
+     */
+    public function reviewerUnits(): array
+    {
+        $units = [];
+        foreach ($this->units->all() as $unit) {
+            if (($unit['is_active'] ?? true) === false) {
+                continue;
+            }
+            $code = trim((string) ($unit['code'] ?? ''));
+            $name = trim((string) ($unit['name'] ?? ''));
+            if ($code === '' || $name === '') {
+                continue;
+            }
+            $units[] = ['code' => $code, 'name' => $name];
+        }
+        usort($units, fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
+
+        return $units;
     }
 
     /**
@@ -286,7 +288,8 @@ final class LawCommentService
             'type' => (string) $input['type'],
             'body' => trim((string) $input['body']),
             'section_ref' => $section === '' ? null : $section,
-            'visibility' => ($input['visibility'] ?? 'private') === 'public' ? 'public' : 'private',
+            // ผู้ใช้ส่งแล้วเป็น Private จนกว่าเจ้าหน้าที่จะเลือกการมองเห็นตอนเผยแพร่คำตอบ
+            'visibility' => 'private',
             'reveal_name' => true,
             'notify' => true,
             'status' => 'pending',
@@ -316,6 +319,12 @@ final class LawCommentService
         $review = $this->review($documentId);
         $this->access->authorizeRead($request, $this->accessDocument($documentId, $review));
         abort_unless($this->isStaff($request), 403, 'เฉพาะเจ้าหน้าที่ที่ตอบกลับความคิดเห็นได้');
+        $docs = $this->documentIndex([$documentId]);
+        abort_unless(
+            $this->isOriginCommentManager($request, $docs[$documentId] ?? null),
+            403,
+            'เฉพาะหน่วยงานที่ดูแลกฎหมายนี้ตอบกลับความคิดเห็นได้',
+        );
 
         $comment = $this->comments->find($commentId);
         abort_if($comment === null || ($comment['document_id'] ?? '') !== $documentId, 404, 'ไม่พบความคิดเห็น');
@@ -331,7 +340,7 @@ final class LawCommentService
 
     /**
      * @param  list<UploadedFile>  $files
-     * @param  array{body: string, visibility?: string, forward_for_review?: bool, as_draft?: bool}  $input
+     * @param  array{body: string, visibility?: string, forward_for_review?: bool, forward_unit_codes?: list<string>, as_draft?: bool}  $input
      * @return array<string, mixed>
      */
     public function adminReply(Request $request, string $commentId, array $input, array $files): array
@@ -350,6 +359,7 @@ final class LawCommentService
     {
         $this->assertStaff($request);
         $comment = $this->findForAdmin($request, $commentId);
+        $this->assertOriginCommentManager($request, $comment);
         $visibility = $input['visibility'] === 'private' ? 'private' : 'public';
         $reason = trim((string) $input['reason']);
         abort_if($reason === '', 422, 'กรุณาระบุเหตุผล');
@@ -377,7 +387,7 @@ final class LawCommentService
 
         $docs = $this->documentIndex([(string) ($comment['document_id'] ?? '')]);
 
-        return $this->presentAdmin($comment, $staff, $docs, true);
+        return $this->presentAdmin($comment, $staff, $docs, true, $request);
     }
 
     /**
@@ -388,6 +398,7 @@ final class LawCommentService
     {
         $this->assertStaff($request);
         $comment = $this->findForAdmin($request, $commentId);
+        $this->assertOriginCommentManager($request, $comment);
         $reason = trim((string) $input['reason']);
         abort_if($reason === '', 422, 'กรุณาระบุเหตุผล');
 
@@ -407,7 +418,7 @@ final class LawCommentService
 
         $docs = $this->documentIndex([(string) ($comment['document_id'] ?? '')]);
 
-        return $this->presentAdmin($comment, $staff, $docs, true);
+        return $this->presentAdmin($comment, $staff, $docs, true, $request);
     }
 
     /** @return array{comment: array<string, mixed>, file: array<string, mixed>} */
@@ -449,7 +460,7 @@ final class LawCommentService
     }
 
     /**
-     * @param  array{body: string, visibility?: string, forward_for_review?: bool, as_draft?: bool}  $input
+     * @param  array{body: string, visibility?: string, forward_for_review?: bool, forward_unit_codes?: list<string>, as_draft?: bool}  $input
      * @param  list<UploadedFile>  $files
      * @param  array<string, mixed>  $comment
      * @return array<string, mixed>
@@ -468,8 +479,21 @@ final class LawCommentService
         $attachments = $this->storeFiles($commentId.'/replies', $files);
         $now = now()->toIso8601String();
         $asDraft = (bool) ($input['as_draft'] ?? false);
+        $docsForAccess = $this->documentIndex([(string) ($comment['document_id'] ?? '')]);
+        $doc = $docsForAccess[(string) ($comment['document_id'] ?? '')] ?? null;
+        $origin = $this->isOriginCommentManager($request, $doc);
+        $draftSlot = $this->replyDraftSlot($request, $doc);
         $forward = (bool) ($input['forward_for_review'] ?? false);
+        $forwardCodes = $input['forward_unit_codes'] ?? [];
+        // ฝั่งที่ถูกส่งต่อคุยภายในต่อได้ แต่ยังไม่เผยแพร่เอง ให้หน่วยงานต้นทางเป็นผู้ยืนยัน
+        if (! $origin) {
+            $forward = true;
+            if (! is_array($forwardCodes) || $forwardCodes === []) {
+                $forwardCodes = $this->existingForwardUnitCodes($comment);
+            }
+        }
         $visibility = (($input['visibility'] ?? $comment['visibility'] ?? 'public') === 'private') ? 'private' : 'public';
+        $forwardUnits = $this->resolveForwardUnits($forward, $forwardCodes, ! $asDraft);
 
         if ($asDraft) {
             $draft = [
@@ -477,19 +501,27 @@ final class LawCommentService
                 'attachments' => $attachments,
                 'visibility' => $visibility,
                 'forward_for_review' => $forward,
+                'forward_units' => $forwardUnits,
                 'author_name' => $this->displayName($staff),
                 'author_username' => (string) $staff['username'],
                 'updated_at' => $now,
             ];
-            $this->comments->update($commentId, [
-                'reply_draft' => $draft,
+            $drafts = is_array($comment['reply_drafts'] ?? null) ? $comment['reply_drafts'] : [];
+            $drafts[$draftSlot] = $draft;
+            $fields = [
+                'reply_drafts.'.$draftSlot => $draft,
                 'updated_at' => $now,
-            ]);
-            $comment['reply_draft'] = $draft;
+            ];
+            if ($this->legacyDraftBelongsToViewer($comment, $staff)) {
+                $fields['reply_draft'] = null;
+                $comment['reply_draft'] = null;
+            }
+            $this->comments->update($commentId, $fields);
+            $comment['reply_drafts'] = $drafts;
             $comment['updated_at'] = $now;
             $docs = $this->documentIndex([(string) ($comment['document_id'] ?? '')]);
 
-            return $this->presentAdmin($comment, $staff, $docs, true);
+            return $this->presentAdmin($comment, $staff, $docs, true, $request);
         }
 
         $replies = is_array($comment['replies'] ?? null) ? $comment['replies'] : [];
@@ -522,14 +554,20 @@ final class LawCommentService
             ], $attachments),
             'visibility' => $visibility,
             'status' => $forward ? 'pending_review' : 'published',
+            'forward_units' => $forwardUnits,
         ];
         $replies[] = $entry;
 
+        $drafts = is_array($comment['reply_drafts'] ?? null) ? $comment['reply_drafts'] : [];
+        unset($drafts[$draftSlot]);
         $fields = [
             'replies' => $replies,
-            'reply_draft' => null,
+            'reply_drafts.'.$draftSlot => null,
             'updated_at' => $now,
         ];
+        if ($this->legacyDraftBelongsToViewer($comment, $staff) || ! is_array($comment['reply_draft'] ?? null)) {
+            $fields['reply_draft'] = null;
+        }
 
         if (! $forward) {
             $fields['reply'] = [
@@ -556,12 +594,16 @@ final class LawCommentService
         }
 
         foreach ($fields as $key => $value) {
+            if (str_contains($key, '.')) {
+                continue;
+            }
             $comment[$key] = $value;
         }
+        $comment['reply_drafts'] = $drafts;
 
         $docs = $this->documentIndex([(string) ($comment['document_id'] ?? '')]);
 
-        return $this->presentAdmin($comment, $staff, $docs, true);
+        return $this->presentAdmin($comment, $staff, $docs, true, $request);
     }
 
     /** @return array<string, mixed> */
@@ -570,13 +612,12 @@ final class LawCommentService
         $comment = $this->comments->find($commentId);
         abort_if($comment === null, 404, 'ไม่พบความคิดเห็น');
 
-        $allowedUnits = $this->adminUnitScope($request);
-        if ($allowedUnits !== null) {
-            $docs = $this->documentIndex([(string) ($comment['document_id'] ?? '')]);
-            $doc = $docs[(string) ($comment['document_id'] ?? '')] ?? null;
-            $unit = (string) ($doc['owner_unit_code'] ?? '');
-            abort_unless($unit !== '' && in_array($unit, $allowedUnits, true), 404, 'ไม่พบความคิดเห็น');
-        }
+        $docs = $this->documentIndex([(string) ($comment['document_id'] ?? '')]);
+        abort_unless(
+            $this->canAccessAdminComment($request, $comment, $docs[(string) ($comment['document_id'] ?? '')] ?? null),
+            404,
+            'ไม่พบความคิดเห็น',
+        );
 
         return $comment;
     }
@@ -597,17 +638,267 @@ final class LawCommentService
         if (($user['is_super_admin'] ?? false) === true) {
             return null;
         }
-        $active = $request->hasSession() ? $request->session()->get(CurrentUser::ACTIVE_UNIT_KEY) : null;
-        if (! is_string($active) || $active === '') {
-            return [];
+        $active = $this->activeUnitCode($request);
+
+        return $active !== '' ? [$active] : [];
+    }
+
+    /**
+     * @param  array<string, mixed>  $comment
+     * @param  array<string, mixed>|null  $doc
+     */
+    private function commentMatchesUnit(array $comment, ?array $doc, string $unit): bool
+    {
+        if ($doc !== null && (string) ($doc['owner_unit_code'] ?? '') === $unit) {
+            return true;
         }
 
-        return [$active];
+        return in_array($unit, $this->existingForwardUnitCodes($comment), true);
+    }
+
+    /**
+     * ช่องหน่วยงานของรายการ: หน่วยเจ้าของเอกสาร และหน่วยที่ถูกส่งต่อตรวจสอบ
+     *
+     * @param  list<array<string, mixed>>  $items
+     * @param  array<string, array<string, mixed>>  $docs
+     * @param  list<string>|null  $allowedUnits
+     * @return list<array{code: string, name: string}>
+     */
+    private function commentFilterUnits(array $items, array $docs, ?array $allowedUnits): array
+    {
+        $units = [];
+        foreach ($items as $comment) {
+            $doc = $docs[(string) ($comment['document_id'] ?? '')] ?? null;
+            $owner = trim((string) ($doc['owner_unit_code'] ?? ''));
+            if ($owner !== '') {
+                $this->rememberFilterUnit($units, $owner, (string) ($doc['unit_name'] ?? $owner), $allowedUnits);
+            }
+            foreach ($this->existingForwardUnitCodes($comment) as $code) {
+                $found = $this->units->find($code);
+                $name = is_array($found) ? trim((string) ($found['name'] ?? '')) : '';
+                $this->rememberFilterUnit($units, $code, $name !== '' ? $name : $code, $allowedUnits);
+            }
+        }
+        $rows = array_values($units);
+        usort($rows, fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
+
+        return $rows;
+    }
+
+    /**
+     * @param  array<string, array{code: string, name: string}>  $units
+     * @param  list<string>|null  $allowedUnits
+     */
+    private function rememberFilterUnit(array &$units, string $code, string $name, ?array $allowedUnits): void
+    {
+        if ($code === '' || isset($units[$code])) {
+            return;
+        }
+        if ($allowedUnits !== null && ! in_array($code, $allowedUnits, true)) {
+            return;
+        }
+        $units[$code] = [
+            'code' => $code,
+            'name' => $name !== '' ? $name : $code,
+        ];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $items
+     * @param  array<string, array<string, mixed>>  $docs
+     * @return list<array{code: string, name: string, total: int, pending: int}>
+     */
+    private function commentUnitGroups(array $items, array $docs): array
+    {
+        $groups = [];
+        foreach ($items as $comment) {
+            $doc = $docs[(string) ($comment['document_id'] ?? '')] ?? null;
+            $code = trim((string) ($doc['owner_unit_code'] ?? ''));
+            $name = trim((string) ($doc['unit_name'] ?? ''));
+            if ($code === '') {
+                $code = '_none';
+                $name = $name !== '' ? $name : 'ไม่ระบุหน่วยงาน';
+            }
+            if (! isset($groups[$code])) {
+                $groups[$code] = [
+                    'code' => $code,
+                    'name' => $name !== '' ? $name : $code,
+                    'total' => 0,
+                    'pending' => 0,
+                ];
+            }
+            $groups[$code]['total']++;
+            if ((string) ($comment['status'] ?? '') === 'pending') {
+                $groups[$code]['pending']++;
+            }
+        }
+        $rows = array_values($groups);
+        usort($rows, fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
+
+        return $rows;
+    }
+
+    private function activeUnitCode(Request $request): string
+    {
+        $active = $request->hasSession() ? $request->session()->get(CurrentUser::ACTIVE_UNIT_KEY) : null;
+
+        return is_string($active) ? $active : '';
+    }
+
+    /**
+     * จัดการความคิดเห็นตามหน่วยงานที่ login อยู่
+     * comment admin ของหน่วยงาน: ยังไม่มีบทบาทนี้ในระบบ ใช้เจ้าหน้าที่ของหน่วยงานที่เลือกอยู่ไปก่อน
+     * ต้องคุยรับ requirement ก่อน จึงยังไม่แยกสิทธิ์ admin ความคิดเห็นรายหน่วยงาน
+     *
+     * @param  array<string, mixed>  $comment
+     * @param  array<string, mixed>|null  $doc
+     */
+    private function canAccessAdminComment(Request $request, array $comment, ?array $doc): bool
+    {
+        $viewer = $this->viewer($request);
+        if ($viewer === null) {
+            return false;
+        }
+        if (($viewer['is_super_admin'] ?? false) === true) {
+            return true;
+        }
+        if (! $this->isStaff($request)) {
+            return false;
+        }
+
+        return $this->isOriginCommentManager($request, $doc, $viewer)
+            || $this->isForwardedCommentManager($request, $comment);
+    }
+
+    /**
+     * ฝั่งต้นทาง: หน่วยงานเจ้าของกฎหมาย และกลุ่มที่ถูกกำหนดให้เห็นกฎหมายฉบับนั้น
+     *
+     * @param  array<string, mixed>|null  $doc
+     * @param  array<string, mixed>|null  $viewer
+     */
+    private function isOriginCommentManager(Request $request, ?array $doc, ?array $viewer = null): bool
+    {
+        $viewer ??= $this->viewer($request);
+        if ($viewer === null || $doc === null) {
+            return false;
+        }
+        if (($viewer['is_super_admin'] ?? false) === true) {
+            return true;
+        }
+        if (! $this->isStaff($request)) {
+            return false;
+        }
+
+        $unit = $this->activeUnitCode($request);
+        $audience = $this->lawCommentAudience($doc);
+        if ($unit !== '' && in_array($unit, $audience['units'], true)) {
+            return true;
+        }
+
+        return in_array((string) ($viewer['username'] ?? ''), $audience['users'], true);
+    }
+
+    /** @param  array<string, mixed>  $comment */
+    private function isForwardedCommentManager(Request $request, array $comment): bool
+    {
+        $unit = $this->activeUnitCode($request);
+        if ($unit === '') {
+            return false;
+        }
+
+        return in_array($unit, $this->existingForwardUnitCodes($comment), true);
+    }
+
+    /** @param  array<string, mixed>  $comment */
+    private function assertOriginCommentManager(Request $request, array $comment): void
+    {
+        $docs = $this->documentIndex([(string) ($comment['document_id'] ?? '')]);
+        abort_unless(
+            $this->isOriginCommentManager($request, $docs[(string) ($comment['document_id'] ?? '')] ?? null),
+            403,
+            'เฉพาะหน่วยงานที่ดูแลกฎหมายนี้ดำเนินการนี้ได้',
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $doc
+     * @return array{units: list<string>, users: list<string>}
+     */
+    private function lawCommentAudience(array $doc): array
+    {
+        $units = [];
+        $users = [];
+        $owner = trim((string) ($doc['owner_unit_code'] ?? ''));
+        if ($owner !== '') {
+            $units[$owner] = $owner;
+        }
+
+        $groupIds = is_array($doc['permission_group_ids'] ?? null) ? $doc['permission_group_ids'] : [];
+        if ($groupIds !== []) {
+            foreach ($groupIds as $groupId) {
+                $group = $this->permissions->findGroup((string) $groupId);
+                if (! is_array($group)) {
+                    continue;
+                }
+                foreach ((array) ($group['unit_ids'] ?? []) as $code) {
+                    $code = trim((string) $code);
+                    if ($code !== '') {
+                        $units[$code] = $code;
+                    }
+                }
+                foreach ((array) ($group['user_ids'] ?? []) as $username) {
+                    $username = trim((string) $username);
+                    if ($username !== '') {
+                        $users[$username] = $username;
+                    }
+                }
+            }
+        } else {
+            foreach ((array) ($doc['allowed_unit_codes'] ?? []) as $code) {
+                $code = trim((string) $code);
+                if ($code !== '') {
+                    $units[$code] = $code;
+                }
+            }
+            foreach ((array) ($doc['allowed_usernames'] ?? []) as $username) {
+                $username = trim((string) $username);
+                if ($username !== '') {
+                    $users[$username] = $username;
+                }
+            }
+        }
+
+        return [
+            'units' => array_values($units),
+            'users' => array_values($users),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $comment
+     * @return list<string>
+     */
+    private function existingForwardUnitCodes(array $comment): array
+    {
+        $codes = [];
+        foreach (is_array($comment['replies'] ?? null) ? $comment['replies'] : [] as $reply) {
+            if (! is_array($reply)) {
+                continue;
+            }
+            foreach (is_array($reply['forward_units'] ?? null) ? $reply['forward_units'] : [] as $unit) {
+                $code = trim((string) (is_array($unit) ? ($unit['code'] ?? '') : $unit));
+                if ($code !== '') {
+                    $codes[$code] = $code;
+                }
+            }
+        }
+
+        return array_values($codes);
     }
 
     /**
      * @param  list<string>|null  $onlyIds
-     * @return array<string, array{title: string, owner_unit_code: string|null, unit_name: string, agency: string}>
+     * @return array<string, array<string, mixed>>
      */
     private function documentIndex(?array $onlyIds = null): array
     {
@@ -632,6 +923,10 @@ final class LawCommentService
                 'owner_unit_code' => $unitCode !== '' ? $unitCode : null,
                 'unit_name' => $unitName !== '' ? $unitName : ($agency !== '' ? $agency : ' '),
                 'agency' => $agency !== '' ? $agency : ($unitName !== '' ? $unitName : ' '),
+                'access_scope' => ($row['access_scope'] ?? 'public') === 'private' ? 'private' : 'public',
+                'permission_group_ids' => is_array($row['permission_group_ids'] ?? null) ? array_values(array_filter(array_map('strval', $row['permission_group_ids']))) : [],
+                'allowed_unit_codes' => is_array($row['allowed_unit_codes'] ?? null) ? array_values(array_filter(array_map('strval', $row['allowed_unit_codes']))) : [],
+                'allowed_usernames' => is_array($row['allowed_usernames'] ?? null) ? array_values(array_filter(array_map('strval', $row['allowed_usernames']))) : [],
             ];
         }
 
@@ -659,6 +954,10 @@ final class LawCommentService
                     'owner_unit_code' => $unitCode !== '' ? $unitCode : null,
                     'unit_name' => $unitName !== '' ? $unitName : ($agency !== '' ? $agency : ' '),
                     'agency' => $agency !== '' ? $agency : ($unitName !== '' ? $unitName : ' '),
+                    'access_scope' => ($meta['access_scope'] ?? 'public') === 'private' ? 'private' : 'public',
+                    'permission_group_ids' => is_array($meta['permission_group_ids'] ?? null) ? array_values(array_filter(array_map('strval', $meta['permission_group_ids']))) : [],
+                    'allowed_unit_codes' => is_array($meta['allowed_unit_codes'] ?? null) ? array_values(array_filter(array_map('strval', $meta['allowed_unit_codes']))) : [],
+                    'allowed_usernames' => is_array($meta['allowed_usernames'] ?? null) ? array_values(array_filter(array_map('strval', $meta['allowed_usernames']))) : [],
                 ];
             }
         }
@@ -798,10 +1097,10 @@ final class LawCommentService
     /**
      * @param  array<string, mixed>  $comment
      * @param  array<string, mixed>|null  $viewer
-     * @param  array<string, array{title: string, owner_unit_code: string|null, unit_name: string, agency: string}>  $docs
+     * @param  array<string, array<string, mixed>>  $docs
      * @return array<string, mixed>
      */
-    private function presentAdmin(array $comment, ?array $viewer, array $docs, bool $detail = false): array
+    private function presentAdmin(array $comment, ?array $viewer, array $docs, bool $detail = false, ?Request $request = null): array
     {
         $base = $this->present($comment, $viewer);
         // Admin always sees the real author name.
@@ -835,24 +1134,93 @@ final class LawCommentService
                 'status' => (string) ($reply['status'] ?? 'published'),
                 'visibility' => (($reply['visibility'] ?? 'public') === 'private') ? 'private' : 'public',
                 'attachments' => $this->presentAttachments((array) ($reply['attachments'] ?? [])),
+                'forward_units' => $this->presentForwardUnits($reply['forward_units'] ?? []),
                 'is_latest' => $index === 0,
             ];
         }
 
-        $draft = is_array($comment['reply_draft'] ?? null) ? $comment['reply_draft'] : null;
+        $draft = $this->replyDraftForViewer($comment, $viewer, $request, $doc);
         $base['replies'] = $replies;
         $base['reply_draft'] = $draft === null ? null : [
             'body' => (string) ($draft['body'] ?? ''),
             'visibility' => (($draft['visibility'] ?? 'public') === 'private') ? 'private' : 'public',
             'forward_for_review' => (bool) ($draft['forward_for_review'] ?? false),
+            'forward_units' => $this->presentForwardUnits($draft['forward_units'] ?? []),
             'updated_at' => (string) ($draft['updated_at'] ?? ''),
             'attachments' => $this->presentAttachments((array) ($draft['attachments'] ?? [])),
         ];
         $base['archive_reason'] = $comment['archive_reason'] ?? null;
         $base['archived_at'] = $comment['archived_at'] ?? null;
         $base['visibility_history'] = is_array($comment['visibility_history'] ?? null) ? $comment['visibility_history'] : [];
+        if ($request !== null) {
+            $origin = $this->isOriginCommentManager($request, $doc);
+            $base['comment_side'] = $origin ? 'origin' : 'forwarded';
+            $base['can_reply'] = true;
+            $base['can_publish'] = $origin;
+            $base['can_archive'] = $origin;
+            $base['can_change_visibility'] = $origin;
+        }
 
         return $base;
+    }
+
+    /**
+     * @return list<array{code: string, name: string}>
+     */
+    private function resolveForwardUnits(bool $forward, mixed $codes, bool $require): array
+    {
+        if (! $forward) {
+            return [];
+        }
+
+        $wanted = [];
+        foreach (is_array($codes) ? $codes : [] as $code) {
+            $code = trim((string) $code);
+            if ($code !== '') {
+                $wanted[$code] = $code;
+            }
+        }
+
+        $available = [];
+        foreach ($this->reviewerUnits() as $unit) {
+            $available[$unit['code']] = $unit;
+        }
+
+        $resolved = [];
+        foreach ($wanted as $code) {
+            abort_unless(isset($available[$code]), 422, 'หน่วยงานที่เลือกไม่ถูกต้อง');
+            $resolved[] = $available[$code];
+        }
+
+        if ($require) {
+            abort_if($resolved === [], 422, 'กรุณาเลือกหน่วยงานผู้รับผิดชอบตรวจสอบ');
+        }
+
+        return $resolved;
+    }
+
+    /**
+     * @return list<array{code: string, name: string}>
+     */
+    private function presentForwardUnits(mixed $units): array
+    {
+        $presented = [];
+        foreach (is_array($units) ? $units : [] as $unit) {
+            if (! is_array($unit)) {
+                continue;
+            }
+            $code = trim((string) ($unit['code'] ?? ''));
+            $name = trim((string) ($unit['name'] ?? ''));
+            if ($code === '') {
+                continue;
+            }
+            $presented[] = [
+                'code' => $code,
+                'name' => $name !== '' ? $name : $code,
+            ];
+        }
+
+        return $presented;
     }
 
     /** @param list<mixed> $files @return list<array<string, mixed>> */
@@ -903,8 +1271,8 @@ final class LawCommentService
                 }
             }
         }
-        if (is_array($comment['reply_draft'] ?? null)) {
-            foreach ((array) ($comment['reply_draft']['attachments'] ?? []) as $file) {
+        foreach ($this->storedReplyDrafts($comment) as $draft) {
+            foreach ((array) ($draft['attachments'] ?? []) as $file) {
                 if (is_array($file)) {
                     $files[] = $file;
                 }
@@ -912,6 +1280,79 @@ final class LawCommentService
         }
 
         return $files;
+    }
+
+    /**
+     * ร่างคำตอบแยกตามฝั่ง เพื่อไม่ให้ต้นทางกับหน่วยงานที่ถูกส่งต่อทับกัน
+     *
+     * @param  array<string, mixed>|null  $doc
+     */
+    private function replyDraftSlot(Request $request, ?array $doc): string
+    {
+        if ($this->isOriginCommentManager($request, $doc)) {
+            return 'origin';
+        }
+        $unit = preg_replace('/[^A-Za-z0-9_]/', '', $this->activeUnitCode($request)) ?? '';
+
+        return $unit !== '' ? 'unit_'.$unit : 'forwarded';
+    }
+
+    /**
+     * @param  array<string, mixed>  $comment
+     * @param  array<string, mixed>|null  $viewer
+     * @param  array<string, mixed>|null  $doc
+     * @return array<string, mixed>|null
+     */
+    private function replyDraftForViewer(array $comment, ?array $viewer, ?Request $request, ?array $doc): ?array
+    {
+        if ($request !== null) {
+            $slot = $this->replyDraftSlot($request, $doc);
+            $drafts = is_array($comment['reply_drafts'] ?? null) ? $comment['reply_drafts'] : [];
+            if (is_array($drafts[$slot] ?? null)) {
+                return $drafts[$slot];
+            }
+        }
+
+        $legacy = is_array($comment['reply_draft'] ?? null) ? $comment['reply_draft'] : null;
+        if ($legacy === null || ! $this->legacyDraftBelongsToViewer($comment, $viewer)) {
+            return null;
+        }
+
+        return $legacy;
+    }
+
+    /**
+     * @param  array<string, mixed>  $comment
+     * @param  array<string, mixed>|null  $viewer
+     */
+    private function legacyDraftBelongsToViewer(array $comment, ?array $viewer): bool
+    {
+        $legacy = is_array($comment['reply_draft'] ?? null) ? $comment['reply_draft'] : null;
+        if ($legacy === null || $viewer === null) {
+            return false;
+        }
+        $author = trim((string) ($legacy['author_username'] ?? ''));
+
+        return $author !== '' && $author === (string) ($viewer['username'] ?? '');
+    }
+
+    /**
+     * @param  array<string, mixed>  $comment
+     * @return list<array<string, mixed>>
+     */
+    private function storedReplyDrafts(array $comment): array
+    {
+        $drafts = [];
+        if (is_array($comment['reply_draft'] ?? null)) {
+            $drafts[] = $comment['reply_draft'];
+        }
+        foreach (is_array($comment['reply_drafts'] ?? null) ? $comment['reply_drafts'] : [] as $draft) {
+            if (is_array($draft)) {
+                $drafts[] = $draft;
+            }
+        }
+
+        return $drafts;
     }
 
     private function preview(string $text, int $limit): string
