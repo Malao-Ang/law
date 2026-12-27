@@ -26,7 +26,7 @@
     </v-card>
 
     <template v-if="data">
-      <template v-for="key in visibleSections" :key="key">
+      <template v-for="key in SECTION_KEYS" :key="key">
         <!-- สรุปวันนี้ -->
         <v-card v-if="key === 'brief'" border rounded="lg" class="pa-4 mb-4">
           <div class="d-flex align-baseline ga-2 mb-3">
@@ -256,9 +256,6 @@
         </v-card>
       </template>
 
-      <v-card v-if="!visibleSections.length" border rounded="lg" class="pa-6 text-center text-medium-emphasis">
-        ซ่อนทุกส่วนอยู่ เปิดกลับได้ที่ "ปรับแต่งแดชบอร์ด"
-      </v-card>
     </template>
 
     <v-navigation-drawer v-model="customizeOpen" location="right" temporary width="380">
@@ -266,21 +263,7 @@
         <div class="text-h6 font-weight-bold text-admin-primary">ปรับแต่งแดชบอร์ด</div>
         <div class="text-body-2 text-medium-emphasis mb-4">ค่าที่เลือกจำไว้ในเบราว์เซอร์นี้ แยกตามผู้ใช้</div>
 
-        <div class="text-subtitle-2 font-weight-bold mb-2">ส่วนที่แสดงและลำดับ</div>
-        <div v-for="(sectionKey, index) in prefs.order" :key="sectionKey" class="dash-custom__row">
-          <v-checkbox
-            :model-value="!prefs.hidden.includes(sectionKey)"
-            :label="sectionNames[sectionKey]"
-            density="compact"
-            hide-details
-            color="admin-primary"
-            @update:model-value="toggleSection(sectionKey, !!$event)"
-          />
-          <v-btn icon="mdi-arrow-up" size="small" variant="text" :disabled="index === 0" aria-label="เลื่อนขึ้น" @click="moveSection(index, -1)" />
-          <v-btn icon="mdi-arrow-down" size="small" variant="text" :disabled="index === prefs.order.length - 1" aria-label="เลื่อนลง" @click="moveSection(index, 1)" />
-        </div>
-
-        <div class="text-subtitle-2 font-weight-bold mt-5 mb-3">ค่าเริ่มต้น</div>
+        <div class="text-subtitle-2 font-weight-bold mb-3">ค่าเริ่มต้น</div>
         <v-select v-model="prefs.period" :items="periodOptions.filter((option) => option.value !== 'custom')" label="ช่วงเวลาเมื่อเปิดหน้า" density="compact" variant="outlined" class="mb-3" hide-details />
         <v-select v-model="prefs.soon" :items="soonOptions" label='"ใกล้ครบกำหนด" คือเหลือไม่เกิน' density="compact" variant="outlined" class="mb-3" hide-details />
         <v-text-field v-model.number="prefs.target" type="number" min="0" max="100" step="5" suffix="%" label="เป้าหมายอัตราทันกำหนด" density="compact" variant="outlined" class="mb-3" hide-details />
@@ -352,8 +335,6 @@ type PeriodKey = '12m' | 'fy' | 'q' | 'custom';
 type QueueTab = 'all' | 'overdue' | 'soon' | 'next' | 'noOwner';
 type GroupBy = 'type' | 'group' | 'unit';
 interface Prefs {
-  order: SectionKey[];
-  hidden: SectionKey[];
   period: Exclude<PeriodKey, 'custom'>;
   soon: number;
   target: number;
@@ -361,16 +342,7 @@ interface Prefs {
 }
 
 const SECTION_KEYS: SectionKey[] = ['brief', 'kpis', 'owners', 'queue', 'watch', 'pipeline', 'trend'];
-const sectionNames: Record<SectionKey, string> = {
-  brief: 'สรุปวันนี้',
-  kpis: 'ตัวเลขหลัก 3 ตัว',
-  owners: 'เตือนเมื่อยังไม่มีผู้รับผิดชอบ',
-  queue: 'รายการที่ต้องเร่งแก้ไข',
-  watch: 'กฎหมายที่ต้องจับตา',
-  pipeline: 'งานค้างอยู่ขั้นตอนไหน',
-  trend: 'แนวโน้มอัตราทันกำหนดรายเดือน',
-};
-const defaultPrefs = (): Prefs => ({ order: [...SECTION_KEYS], hidden: [], period: '12m', soon: 30, target: 80, groupBy: 'type' });
+const defaultPrefs = (): Prefs => ({ period: '12m', soon: 30, target: 80, groupBy: 'type' });
 const MONTH_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 const TREND_MAX_MONTHS = 36;
 
@@ -421,10 +393,7 @@ function readPrefs(): Prefs {
   try {
     const stored = JSON.parse(localStorage.getItem(`lawspace.dashboard.prefs.v1:${useAuthStore().user?.username ?? 'guest'}`) ?? 'null') as Partial<Prefs> | null;
     if (!stored) return base;
-    const order = (stored.order ?? []).filter((key): key is SectionKey => SECTION_KEYS.includes(key as SectionKey));
     return {
-      order: [...order, ...SECTION_KEYS.filter((key) => !order.includes(key))],
-      hidden: (stored.hidden ?? []).filter((key): key is SectionKey => SECTION_KEYS.includes(key as SectionKey)),
       period: ['12m', 'fy', 'q'].includes(stored.period ?? '') ? stored.period as Prefs['period'] : base.period,
       soon: [7, 14, 30].includes(Number(stored.soon)) ? Number(stored.soon) : base.soon,
       target: Number.isFinite(Number(stored.target)) ? Math.min(100, Math.max(0, Number(stored.target))) : base.target,
@@ -444,15 +413,6 @@ watch(prefs, () => {
 }, { deep: true });
 watch(() => prefs.period, (value) => { period.value = value; });
 
-function toggleSection(key: SectionKey, show: boolean): void {
-  prefs.hidden = show ? prefs.hidden.filter((entry) => entry !== key) : [...prefs.hidden, key];
-}
-function moveSection(index: number, step: number): void {
-  const next = [...prefs.order];
-  const [moved] = next.splice(index, 1);
-  next.splice(index + step, 0, moved);
-  prefs.order = next;
-}
 function resetPrefs(): void {
   Object.assign(prefs, defaultPrefs());
 }
@@ -599,7 +559,6 @@ function urgency(item: DashboardItem): { label: string; color: string } {
 }
 async function jumpToQueue(tab: QueueTab): Promise<void> {
   queueTab.value = tab;
-  if (prefs.hidden.includes('queue')) toggleSection('queue', true);
   await nextTick();
   document.getElementById('dash-queue')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -681,7 +640,6 @@ const trend = computed(() => {
   });
 });
 
-const visibleSections = computed(() => prefs.order.filter((key) => !prefs.hidden.includes(key)));
 </script>
 
 <style scoped>
@@ -898,18 +856,5 @@ button.dash-brief__item:focus-visible {
   text-align: center;
   font-size: 0.7rem;
   color: #64748b;
-}
-
-.dash-custom__row {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 6px;
-  margin-bottom: 6px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-}
-.dash-custom__row .v-checkbox {
-  flex: 1;
 }
 </style>
