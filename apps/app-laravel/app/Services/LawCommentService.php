@@ -288,7 +288,8 @@ final class LawCommentService
             'type' => (string) $input['type'],
             'body' => trim((string) $input['body']),
             'section_ref' => $section === '' ? null : $section,
-            'visibility' => ($input['visibility'] ?? 'private') === 'public' ? 'public' : 'private',
+            // ผู้ใช้ส่งแล้วเป็น Private จนกว่าเจ้าหน้าที่จะเลือกการมองเห็นตอนเผยแพร่คำตอบ
+            'visibility' => 'private',
             'reveal_name' => true,
             'notify' => true,
             'status' => 'pending',

@@ -26,11 +26,29 @@ class LawCommentTest extends TestCase
     public function test_guest_can_list_public_comments_but_cannot_post(): void
     {
         $this->user('alice', 'Alice');
-        $this->as('alice')->post($this->uri(), [
+        $created = $this->as('alice')->post($this->uri(), [
             'type' => 'question',
             'body' => 'มาตรานี้ใช้กับใคร',
             'visibility' => 'public',
-        ])->assertCreated();
+        ])->assertCreated()->json('comment');
+        $this->assertSame('private', $created['visibility']);
+
+        $this->flushSession();
+        $this->withHeaders($this->headers())->getJson($this->uri())
+            ->assertOk()
+            ->assertJsonPath('total', 0)
+            ->assertJsonPath('counts.all', 0)
+            ->assertJsonPath('document.title', 'พระราชบัญญัติทดสอบ')
+            ->assertJsonPath('can_reply', false);
+
+        $this->user('staff', 'กองกฎหมาย', true);
+        $this->as('staff', true)->post('/api/admin/comments/'.$created['id'].'/reply', [
+            'body' => 'ใช้กับผู้มีหน้าที่ตามมาตรานี้',
+            'visibility' => 'public',
+            'forward_for_review' => '0',
+            'as_draft' => '0',
+        ])->assertOk()
+            ->assertJsonPath('comment.visibility', 'public');
 
         $this->flushSession();
         $this->withHeaders($this->headers())->getJson($this->uri())
@@ -39,8 +57,7 @@ class LawCommentTest extends TestCase
             ->assertJsonPath('counts.all', 1)
             ->assertJsonPath('items.0.body', 'มาตรานี้ใช้กับใคร')
             ->assertJsonPath('items.0.is_mine', false)
-            ->assertJsonPath('document.title', 'พระราชบัญญัติทดสอบ')
-            ->assertJsonPath('can_reply', false);
+            ->assertJsonPath('items.0.reply.body', 'ใช้กับผู้มีหน้าที่ตามมาตรานี้');
 
         $this->flushSession();
         $this->withHeaders($this->headers())->postJson($this->uri(), [
@@ -102,7 +119,7 @@ class LawCommentTest extends TestCase
             ->assertJsonPath('comment.reply.author_name', 'กองกฎหมาย');
 
         $this->flushSession();
-        $this->withHeaders($this->headers())->getJson($this->uri().'?status=answered')
+        $this->as('alice')->getJson($this->uri().'?status=answered')
             ->assertOk()
             ->assertJsonPath('total', 1)
             ->assertJsonPath('counts.statuses.pending', 0)
@@ -115,15 +132,13 @@ class LawCommentTest extends TestCase
         $this->as('alice')->post($this->uri(), ['type' => 'question', 'body' => 'คำถามเรื่องขั้นตอน', 'visibility' => 'public'])->assertCreated();
         $this->as('alice')->post($this->uri(), ['type' => 'suggestion', 'body' => 'ข้อเสนอให้เขียนใหม่อ่านง่าย', 'visibility' => 'public'])->assertCreated();
 
-        $this->flushSession();
-        $this->withHeaders($this->headers())->getJson($this->uri().'?type=question')
+        $this->as('alice')->getJson($this->uri().'?type=question')
             ->assertOk()
             ->assertJsonPath('total', 1)
             ->assertJsonPath('counts.types.question', 1)
             ->assertJsonPath('counts.types.suggestion', 1);
 
-        $this->flushSession();
-        $this->withHeaders($this->headers())->getJson($this->uri().'?q='.urlencode('อ่านง่าย'))
+        $this->as('alice')->getJson($this->uri().'?q='.urlencode('อ่านง่าย'))
             ->assertOk()
             ->assertJsonPath('total', 1)
             ->assertJsonPath('items.0.type', 'suggestion');
@@ -335,6 +350,39 @@ class LawCommentTest extends TestCase
         $this->asUnit('central', $guestUnit)->postJson('/api/admin/comments/'.$commentId.'/archive', [
             'reason' => 'ไม่ใช่หน่วยงานต้นทาง',
         ])->assertStatus(403);
+
+        $this->flushSession();
+        $this->withHeaders($this->headers())->getJson($this->uri())
+            ->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('items.0.reply.body', 'รับความเห็นแล้ว จะเผยแพร่คำตอบ');
+    }
+
+    public function test_staff_publish_sets_comment_visibility(): void
+    {
+        $this->user('alice', 'Alice');
+        $this->user('bob', 'Bob');
+        $this->user('staff', 'กองกฎหมาย', true);
+
+        $created = $this->as('alice')->post($this->uri(), [
+            'type' => 'question',
+            'body' => 'ขอให้เจ้าหน้าที่กำหนดการเผยแพร่',
+        ])->assertCreated()->json('comment');
+        $this->assertSame('private', $created['visibility']);
+
+        $this->as('staff', true)->post('/api/admin/comments/'.$created['id'].'/reply', [
+            'body' => 'เผยแพร่คำตอบนี้',
+            'visibility' => 'public',
+            'forward_for_review' => '0',
+            'as_draft' => '0',
+        ])->assertOk()
+            ->assertJsonPath('comment.status', 'answered')
+            ->assertJsonPath('comment.visibility', 'public');
+
+        $this->as('bob')->getJson($this->uri())
+            ->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('items.0.reply.body', 'เผยแพร่คำตอบนี้');
     }
 
     public function test_unit_filter_finds_comments_forwarded_to_that_unit(): void
