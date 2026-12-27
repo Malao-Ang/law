@@ -125,7 +125,7 @@
                   rounded="pill"
                 >
                   <v-icon start icon="mdi-circle" size="8" />
-                  {{ tableValue(law.metaStatus || law.workflowStage) }}
+                  {{ tableValue(law.metaStatus ? statusLabel(law.metaStatus) : law.workflowStage) }}
                 </v-chip>
               </td>
               <td class="text-center text-caption">{{ tableValue(law.editedAt) }}</td>
@@ -178,7 +178,7 @@
             rounded="lg"
           >
             <v-icon start icon="mdi-circle" size="8" />
-            {{ selectedRow.metaStatus || selectedRow.workflowStage }}
+            {{ selectedRow.metaStatus ? statusLabel(selectedRow.metaStatus) : selectedRow.workflowStage }}
           </v-chip>
           <v-spacer />
           <v-btn size="small" variant="text" class="text-none" prepend-icon="mdi-swap-horizontal" @click="pickerOpen = true">
