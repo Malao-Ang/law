@@ -197,13 +197,12 @@ final class LawCommentService
         }
 
         $unitGroups = $this->commentUnitGroups($items, $docs);
+        $units = $this->commentFilterUnits($items, $docs, $allowedUnits);
 
         $unit = trim((string) ($filters['unit'] ?? ''));
         if ($unit !== '') {
             $items = array_values(array_filter($items, function (array $comment) use ($docs, $unit): bool {
-                $doc = $docs[(string) ($comment['document_id'] ?? '')] ?? null;
-
-                return $doc !== null && (string) ($doc['owner_unit_code'] ?? '') === $unit;
+                return $this->commentMatchesUnit($comment, $docs[(string) ($comment['document_id'] ?? '')] ?? null, $unit);
             }));
         }
 
@@ -217,22 +216,6 @@ final class LawCommentService
             $page = $lastPage;
         }
         $slice = array_slice($items, ($page - 1) * $perPage, $perPage);
-
-        $units = [];
-        foreach ($docs as $doc) {
-            $code = (string) ($doc['owner_unit_code'] ?? '');
-            if ($code === '' || isset($units[$code])) {
-                continue;
-            }
-            if ($allowedUnits !== null && ! in_array($code, $allowedUnits, true)) {
-                continue;
-            }
-            $units[$code] = [
-                'code' => $code,
-                'name' => (string) ($doc['unit_name'] ?? $code),
-            ];
-        }
-        usort($units, fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
 
         return [
             'items' => array_map(fn (array $comment): array => $this->presentAdmin($comment, $viewer, $docs, false, $request), $slice),
@@ -639,6 +622,66 @@ final class LawCommentService
         $active = $this->activeUnitCode($request);
 
         return $active !== '' ? [$active] : [];
+    }
+
+    /**
+     * @param  array<string, mixed>  $comment
+     * @param  array<string, mixed>|null  $doc
+     */
+    private function commentMatchesUnit(array $comment, ?array $doc, string $unit): bool
+    {
+        if ($doc !== null && (string) ($doc['owner_unit_code'] ?? '') === $unit) {
+            return true;
+        }
+
+        return in_array($unit, $this->existingForwardUnitCodes($comment), true);
+    }
+
+    /**
+     * ช่องหน่วยงานของรายการ: หน่วยเจ้าของเอกสาร และหน่วยที่ถูกส่งต่อตรวจสอบ
+     *
+     * @param  list<array<string, mixed>>  $items
+     * @param  array<string, array<string, mixed>>  $docs
+     * @param  list<string>|null  $allowedUnits
+     * @return list<array{code: string, name: string}>
+     */
+    private function commentFilterUnits(array $items, array $docs, ?array $allowedUnits): array
+    {
+        $units = [];
+        foreach ($items as $comment) {
+            $doc = $docs[(string) ($comment['document_id'] ?? '')] ?? null;
+            $owner = trim((string) ($doc['owner_unit_code'] ?? ''));
+            if ($owner !== '') {
+                $this->rememberFilterUnit($units, $owner, (string) ($doc['unit_name'] ?? $owner), $allowedUnits);
+            }
+            foreach ($this->existingForwardUnitCodes($comment) as $code) {
+                $found = $this->units->find($code);
+                $name = is_array($found) ? trim((string) ($found['name'] ?? '')) : '';
+                $this->rememberFilterUnit($units, $code, $name !== '' ? $name : $code, $allowedUnits);
+            }
+        }
+        $rows = array_values($units);
+        usort($rows, fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
+
+        return $rows;
+    }
+
+    /**
+     * @param  array<string, array{code: string, name: string}>  $units
+     * @param  list<string>|null  $allowedUnits
+     */
+    private function rememberFilterUnit(array &$units, string $code, string $name, ?array $allowedUnits): void
+    {
+        if ($code === '' || isset($units[$code])) {
+            return;
+        }
+        if ($allowedUnits !== null && ! in_array($code, $allowedUnits, true)) {
+            return;
+        }
+        $units[$code] = [
+            'code' => $code,
+            'name' => $name !== '' ? $name : $code,
+        ];
     }
 
     /**

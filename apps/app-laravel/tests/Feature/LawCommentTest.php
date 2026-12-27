@@ -337,6 +337,58 @@ class LawCommentTest extends TestCase
         ])->assertStatus(403);
     }
 
+    public function test_unit_filter_finds_comments_forwarded_to_that_unit(): void
+    {
+        $owner = $this->unitCodeByName('กองกฎหมาย');
+        $guestUnit = $this->unitCodeByName('กองกลาง');
+        $otherUnit = $this->unitCodeByName('กองคลังและทรัพย์สิน');
+        app(ReviewStore::class)->setStatus($this->documentId, ['owner_unit_code' => $owner, 'status' => 'done']);
+
+        $this->user('alice', 'Alice');
+        $this->user('staff', 'กองกฎหมาย', true);
+        $this->unitStaff('legal', 'เจ้าของกฎหมาย', $owner);
+        $this->unitStaff('central', 'กองกลาง', $guestUnit);
+
+        $created = $this->as('alice')->post($this->uri(), [
+            'type' => 'question',
+            'body' => 'ขอให้กองกลางช่วยตรวจ',
+            'visibility' => 'public',
+        ])->assertCreated()->json('comment');
+        $commentId = $created['id'];
+
+        $this->asUnit('legal', $owner)->post('/api/admin/comments/'.$commentId.'/reply', [
+            'body' => 'ส่งให้กองกลางช่วยตรวจ',
+            'forward_for_review' => '1',
+            'forward_unit_codes' => [$guestUnit],
+            'as_draft' => '0',
+        ])->assertOk();
+
+        $this->flushSession();
+        $superFiltered = $this->as('staff', true)->getJson('/api/admin/comments?unit='.$guestUnit)
+            ->assertOk()
+            ->assertJsonFragment(['id' => $commentId])
+            ->json();
+        $superUnitCodes = array_map(static fn (array $unit): string => (string) ($unit['code'] ?? ''), $superFiltered['units'] ?? []);
+        $this->assertContains($guestUnit, $superUnitCodes);
+        $this->assertContains($owner, $superUnitCodes);
+
+        $this->as('staff', true)->getJson('/api/admin/comments?unit='.$owner)
+            ->assertOk()
+            ->assertJsonFragment(['id' => $commentId]);
+
+        $this->as('staff', true)->getJson('/api/admin/comments?unit='.$otherUnit)
+            ->assertOk()
+            ->assertJsonMissing(['id' => $commentId]);
+
+        $centralFiltered = $this->asUnit('central', $guestUnit)->getJson('/api/admin/comments?unit='.$guestUnit)
+            ->assertOk()
+            ->assertJsonFragment(['id' => $commentId])
+            ->json();
+        $centralUnitCodes = array_map(static fn (array $unit): string => (string) ($unit['code'] ?? ''), $centralFiltered['units'] ?? []);
+        $this->assertContains($guestUnit, $centralUnitCodes);
+        $this->assertNotContains($owner, $centralUnitCodes);
+    }
+
     public function test_law_visibility_group_can_manage_comments(): void
     {
         $owner = $this->unitCodeByName('กองกฎหมาย');
