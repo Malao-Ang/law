@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', fn () => response()->json([
@@ -22,6 +23,7 @@ Route::view('/admin/show-relations/{documentId}', 'app')->where('documentId', '[
 Route::view('/admin/reports', 'app');
 Route::view('/admin/oversight', 'app');
 Route::view('/admin/oversight-mail', 'app');
+Route::view('/oversight/notice/{documentId}', 'app')->where('documentId', '[A-Za-z0-9_\-]+');
 Route::view('/admin/audit-logs', 'app');
 Route::view('/admin/users', 'app');
 Route::view('/admin/users/{username}', 'app');
@@ -40,7 +42,8 @@ Route::view('/documents/{documentId}/esign/preview', 'app')->where('documentId',
 Route::view('/documents/{documentId}/esign/status', 'app')->where('documentId', '[A-Za-z0-9_\-]+');
 Route::view('/law/{documentId}', 'app')->where('documentId', '[A-Za-z0-9_\-]+');
 
-Route::fallback(function (\Illuminate\Http\Request $request) {
+Route::fallback(function (Request $request) {
     abort_if($request->is('api', 'api/*'), 404);
+
     return view('app');
 });

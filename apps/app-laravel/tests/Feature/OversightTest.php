@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Mail\OversightReminderMail;
 use App\Services\Auth\CurrentUser;
 use App\Services\Auth\MongoUserStore;
+use App\Services\OversightService;
 use App\Services\ReviewStore;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
@@ -143,7 +144,8 @@ class OversightTest extends TestCase
                 && $mail->hits[0]['days_left'] === $days
                 && str_contains($mail->envelope()->subject, 'ต้องออกประกาศตามกฎหมาย')
                 && str_contains($mail->bodyHtml, 'ใกล้ถึงกำหนดต้องออกประกาศฉบับใหม่')
-                && str_contains($mail->bodyHtml, 'ระบบติดตามการกำกับดูแล');
+                && str_contains($mail->bodyHtml, 'ดูรายละเอียดกำหนด')
+                && str_contains($mail->oversightUrl, '/oversight/notice/');
         });
 
         $this->artisan('oversight:send-reminders')->assertSuccessful();
@@ -224,8 +226,8 @@ class OversightTest extends TestCase
 
         $this->getJson('/api/oversight/mail')
             ->assertOk()
-            ->assertJsonPath('templates.deadline.link_label', 'ระบบติดตามการกำกับดูแล')
-            ->assertJsonPath('templates.proclamation.link_label', 'ระบบติดตามการกำกับดูแล')
+            ->assertJsonPath('templates.deadline.link_label', 'ดูรายละเอียดกำหนด')
+            ->assertJsonPath('templates.proclamation.link_label', 'ดูรายละเอียดกำหนด')
             ->assertJsonPath('pending_count', 1)
             ->assertJsonPath('items.0.due_now', true)
             ->assertJsonPath('items.0.document_id', $id)
@@ -271,7 +273,7 @@ class OversightTest extends TestCase
 
         $this->postJson('/api/oversight/mail/send')->assertOk()->assertJsonPath('sent', 0);
 
-        app(\App\Services\Auth\MongoUserStore::class)->upsertFromLogin('audit_admin', ['name' => 'ผู้ตรวจสอบ'], null, true);
+        app(MongoUserStore::class)->upsertFromLogin('audit_admin', ['name' => 'ผู้ตรวจสอบ'], null, true);
         $this->withHeaders(['Referer' => 'http://localhost:8500/admin'])->withSession(['auth_username' => 'audit_admin']);
         $summaries = collect($this->getJson('/api/audit-logs')->assertOk()->json('items'))->pluck('summary');
         $this->assertTrue($summaries->contains('แก้ไขข้อความอีเมลแจ้งเตือน'));
@@ -633,6 +635,74 @@ class OversightTest extends TestCase
         $this->setProclamation($closed, '2026-12-20');
         $this->postJson('/api/oversight/mail/send', ['document_id' => $closed])->assertStatus(422);
         $this->postJson('/api/oversight/mail/send', ['document_id' => 'missing_'.uniqid()])->assertNotFound();
+    }
+
+    public function test_missed_reminder_round_is_sent_later(): void
+    {
+        Carbon::setTestNow('2026-10-23 02:00:00');
+        Mail::fake();
+
+        $due = Carbon::now('Asia/Bangkok')->startOfDay()->addDays(12)->toDateString();
+        $id = 'ov_catchup_'.uniqid();
+        $this->seedDocument($id, 'ฉบับพลาดรอบ 14 วัน');
+        $this->track($id);
+        $this->setProclamation($id, $due);
+
+        $this->getJson('/api/oversight/mail')
+            ->assertOk()
+            ->assertJsonPath('pending_count', 1);
+
+        $this->artisan('oversight:send-reminders')->assertSuccessful();
+        Mail::assertSent(OversightReminderMail::class, 1);
+
+        $this->artisan('oversight:send-reminders')->assertSuccessful();
+        Mail::assertSent(OversightReminderMail::class, 1);
+
+        $history = $this->getJson('/api/oversight/mail/history')->assertOk();
+        $this->assertTrue(collect($history->json('items'))->contains(
+            fn (array $row): bool => $row['document_id'] === $id && $row['result'] === 'sent',
+        ));
+    }
+
+    public function test_overdue_deadline_sends_one_automatic_reminder(): void
+    {
+        Carbon::setTestNow('2026-10-23 02:00:00');
+        Mail::fake();
+
+        $id = 'ov_overdue_mail_'.uniqid();
+        $this->seedDocument($id, 'ฉบับเลยกำหนด');
+        $this->track($id);
+        $this->setProclamation($id, '2026-10-20');
+
+        $this->artisan('oversight:send-reminders')->assertSuccessful();
+        Mail::assertSent(OversightReminderMail::class, function (OversightReminderMail $mail): bool {
+            return $mail->lawTitle === 'ฉบับเลยกำหนด'
+                && $mail->hits[0]['days_left'] < 0;
+        });
+
+        $this->artisan('oversight:send-reminders')->assertSuccessful();
+        Mail::assertSent(OversightReminderMail::class, 1);
+    }
+
+    public function test_signed_notice_page_is_readable_without_admin_login(): void
+    {
+        Carbon::setTestNow('2026-10-23 02:00:00');
+
+        $id = 'ov_notice_'.uniqid();
+        $this->seedDocument($id, 'ฉบับเปิดจากลิงก์เมล');
+        $this->track($id);
+        $this->setProclamation($id, '2026-11-06');
+
+        $url = app(OversightService::class)->noticeUrl($id);
+        $query = parse_url($url, PHP_URL_QUERY);
+        $this->assertIsString($query);
+
+        $this->flushSession();
+        $this->getJson('/api/oversight/notice/'.$id.'?'.$query)
+            ->assertOk()
+            ->assertJsonPath('title', 'ฉบับเปิดจากลิงก์เมล');
+
+        $this->getJson('/api/oversight/notice/'.$id)->assertForbidden();
     }
 
     /** @return array<string, array{0: int}> */

@@ -2,15 +2,19 @@
 
 namespace App\Services;
 
+use App\Services\Auth\DocumentAccess;
 use App\Services\MasterData\EnforcementStatuses;
 use App\Services\Storage\MongoBlobStore;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\URL;
 use RuntimeException;
 
 final class OversightService
 {
     /** @var array<string, array<int, array{sections: array<int, string>}>>|null */
     private ?array $issuedFollowUpIndex = null;
+
     /** @var array<int, string> */
     private const MONTHS = [
         1 => 'มกราคม',
@@ -36,7 +40,7 @@ final class OversightService
     /**
      * @return array<string, mixed>
      */
-    public function summary(?\Illuminate\Http\Request $request = null): array
+    public function summary(?Request $request = null): array
     {
         $records = $this->records($request ?? request());
         $tracked = array_values(array_filter($records, static fn (array $row): bool => $row['tracked']));
@@ -83,7 +87,7 @@ final class OversightService
      *
      * @return array<string, mixed>
      */
-    public function dashboard(?\Illuminate\Http\Request $request = null): array
+    public function dashboard(?Request $request = null): array
     {
         $today = $this->today();
         [$nextStart] = $this->nextMonthRange();
@@ -234,9 +238,9 @@ final class OversightService
                 'subject' => $this->configMail('mail_proclamation_subject', 'แจ้งเตือนต้องออกประกาศตามกฎหมาย   เหลือ {days} วัน'),
                 'body' => $this->configMail(
                     'mail_proclamation_body',
-                    "เรียนผู้รับผิดชอบ\n\nกฎหมาย {title} ใกล้ถึงกำหนดต้องออกประกาศฉบับใหม่\n\n{deadlines}\n\nกรุณาเข้าตรวจสอบสถานะและวันแล้วเสร็จได้ที่ {link}",
+                    "เรียนผู้รับผิดชอบ\n\nกฎหมาย {title} ใกล้ถึงกำหนดต้องออกประกาศฉบับใหม่\n\n{deadlines}\n\nกรุณาเปิดดูรายละเอียดกำหนดได้ที่ {link}",
                 ),
-                'link_label' => $this->configMail('mail_proclamation_link_label', 'ระบบติดตามการกำกับดูแล'),
+                'link_label' => $this->configMail('mail_proclamation_link_label', 'ดูรายละเอียดกำหนด'),
                 'reminder_days' => $this->defaultReminderDays(),
                 'channel' => self::CHANNEL_PROCLAMATION,
             ];
@@ -246,9 +250,9 @@ final class OversightService
             'subject' => $this->configMail('mail_subject', 'แจ้งเตือนกำหนดดำเนินการกฎหมาย   เหลือ {days} วัน'),
             'body' => $this->configMail(
                 'mail_body',
-                "เรียนผู้รับผิดชอบ\n\nกฎหมาย {title} ใกล้ถึงกำหนดดำเนินการ\n\n{deadlines}\n\nกรุณาเข้าตรวจสอบสถานะและวันแล้วเสร็จได้ที่ {link}",
+                "เรียนผู้รับผิดชอบ\n\nกฎหมาย {title} ใกล้ถึงกำหนดดำเนินการ\n\n{deadlines}\n\nกรุณาเปิดดูรายละเอียดกำหนดได้ที่ {link}",
             ),
-            'link_label' => $this->configMail('mail_link_label', 'ระบบติดตามการกำกับดูแล'),
+            'link_label' => $this->configMail('mail_link_label', 'ดูรายละเอียดกำหนด'),
             'reminder_days' => $this->defaultReminderDays(),
             'channel' => self::CHANNEL_DEADLINE,
         ];
@@ -260,7 +264,7 @@ final class OversightService
      *
      * @return array<int, array{document_id: string, title: string, emails: array<int, string>, channel: string, due_now: bool, already_sent: bool, hits: array<int, array<string, mixed>>}>
      */
-    public function reminderCatalog(?\Illuminate\Http\Request $request = null): array
+    public function reminderCatalog(?Request $request = null): array
     {
         $offsets = $this->reminderDays();
         $items = [];
@@ -290,27 +294,31 @@ final class OversightService
                     continue;
                 }
 
-                $offsetHits = [];
-                $unsentOffset = [];
+                $pendingHits = [];
+                $reachedHits = [];
+                $displayHits = [];
                 foreach ($channelHits as $hit) {
-                    if (! in_array($hit['days_left'], $offsets, true)) {
-                        continue;
+                    $round = $this->reminderRound($hit, $offsets, $sent);
+                    $hit['sent_keys'] = $this->manualSentKeys($hit, $offsets);
+                    $displayHits[] = $hit;
+                    if ($round['reached']) {
+                        $reachedHits[] = $hit;
                     }
-                    $offsetHits[] = $hit;
-                    if (! isset($sent[$hit['sent_key']])) {
-                        $unsentOffset[] = $hit;
+                    if ($round['due']) {
+                        $hit['sent_keys'] = $round['sent_keys'];
+                        $pendingHits[] = $hit;
                     }
                 }
 
-                $dueNow = $unsentOffset !== [];
+                $dueNow = $pendingHits !== [];
                 $items[] = [
                     'document_id' => $record['document_id'],
                     'title' => $record['title'],
                     'emails' => $emails,
                     'channel' => $channel,
                     'due_now' => $dueNow,
-                    'already_sent' => $offsetHits !== [] && ! $dueNow,
-                    'hits' => $dueNow ? $unsentOffset : ($offsetHits !== [] ? $offsetHits : $channelHits),
+                    'already_sent' => $reachedHits !== [] && ! $dueNow,
+                    'hits' => $dueNow ? $pendingHits : ($reachedHits !== [] ? $reachedHits : $displayHits),
                 ];
             }
         }
@@ -327,7 +335,7 @@ final class OversightService
     }
 
     /**
-     * Documents with a deadline landing on a reminder offset that has not been sent.
+     * Documents whose reminder round is due, including catch-up after a missed day and one overdue notice.
      *
      * @return array<int, array{document_id: string, title: string, emails: array<int, string>, channel: string, hits: array<int, array<string, mixed>>}>
      */
@@ -424,11 +432,11 @@ final class OversightService
     /**
      * @return array<int, array<string, mixed>>
      */
-    private function records(?\Illuminate\Http\Request $request = null): array
+    private function records(?Request $request = null): array
     {
         $rows = [];
         foreach ($this->blob->allStatuses() as $status) {
-            if ($request !== null && ! app(\App\Services\Auth\DocumentAccess::class)->adminScope($request, $status)) {
+            if ($request !== null && ! app(DocumentAccess::class)->adminScope($request, $status)) {
                 continue;
             }
             $documentId = (string) ($status['document_id'] ?? '');
@@ -441,7 +449,9 @@ final class OversightService
                 continue;
             }
 
-            if ($request !== null) $review = app(\App\Services\Auth\DocumentAccess::class)->sanitizeReferences($request, $review);
+            if ($request !== null) {
+                $review = app(DocumentAccess::class)->sanitizeReferences($request, $review);
+            }
             $rows[] = $this->present($documentId, $review) + ['owner_unit_code' => $status['owner_unit_code'] ?? null];
         }
 
@@ -705,6 +715,7 @@ final class OversightService
             }
             $hits[] = [
                 'kind' => (string) $deadline['kind'],
+                'key' => (string) $deadline['key'],
                 'label' => $deadline['label'],
                 'date' => $deadline['date'],
                 'display_date' => $this->formatThai($deadline['date']),
@@ -902,7 +913,7 @@ final class OversightService
 
     private function lawIsInForce(mixed $status): bool
     {
-        $role = app(\App\Services\MasterData\EnforcementStatuses::class)->roleOf($status);
+        $role = app(EnforcementStatuses::class)->roleOf($status);
         if ($role !== null) {
             return $role === 'in_force';
         }
@@ -1090,6 +1101,122 @@ final class OversightService
     private function channelForKind(string $kind): string
     {
         return $kind === 'proclamation' ? self::CHANNEL_PROCLAMATION : self::CHANNEL_DEADLINE;
+    }
+
+    public function noticeUrl(string $documentId): string
+    {
+        $signed = URL::temporarySignedRoute(
+            'oversight.notice',
+            now()->addYear(),
+            ['documentId' => $documentId],
+        );
+        $query = parse_url($signed, PHP_URL_QUERY);
+
+        return url('/oversight/notice/'.$documentId).($query ? '?'.$query : '');
+    }
+
+    /**
+     * @return array{title: string, status: string|null, closed: bool, hits: array<int, array{label: string, display_date: string, days_left: int}>}
+     */
+    public function publicNotice(string $documentId): array
+    {
+        $review = $this->blob->read('review', $documentId);
+        if (! is_array($review)) {
+            throw new RuntimeException('ไม่พบเอกสาร', 404);
+        }
+
+        $record = $this->present($documentId, $review);
+        if (! $record['tracked']) {
+            throw new RuntimeException('ไม่พบเอกสาร', 404);
+        }
+
+        $hits = [];
+        foreach ($this->deadlineHits($record) as $hit) {
+            $hits[] = [
+                'label' => (string) $hit['label'],
+                'display_date' => (string) $hit['display_date'],
+                'days_left' => (int) $hit['days_left'],
+            ];
+        }
+
+        return [
+            'title' => (string) $record['title'],
+            'status' => is_string($record['status'] ?? null) ? $record['status'] : null,
+            'closed' => (bool) $record['closed'],
+            'hits' => $hits,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $hit
+     * @param  array<int, int>  $offsets
+     * @param  array<string, mixed>  $sent
+     * @return array{due: bool, reached: bool, sent_keys: array<int, string>}
+     */
+    private function reminderRound(array $hit, array $offsets, array $sent): array
+    {
+        $days = (int) ($hit['days_left'] ?? 0);
+        if ($days < 0) {
+            $overdueKey = $this->sentKey($hit, 'overdue');
+
+            return [
+                'due' => ! isset($sent[$overdueKey]),
+                'reached' => true,
+                'sent_keys' => $this->overdueSentKeys($hit, $offsets),
+            ];
+        }
+
+        $unsent = [];
+        $reached = false;
+        foreach ($offsets as $offset) {
+            if ($days > $offset) {
+                continue;
+            }
+            $reached = true;
+            $key = $this->sentKey($hit, (string) $offset);
+            if (! isset($sent[$key])) {
+                $unsent[] = $key;
+            }
+        }
+
+        return [
+            'due' => $unsent !== [],
+            'reached' => $reached,
+            'sent_keys' => $unsent,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $hit
+     * @param  array<int, int>  $offsets
+     * @return array<int, string>
+     */
+    private function manualSentKeys(array $hit, array $offsets): array
+    {
+        return $this->reminderRound($hit, $offsets, [])['sent_keys'];
+    }
+
+    /**
+     * @param  array<string, mixed>  $hit
+     * @param  array<int, int>  $offsets
+     * @return array<int, string>
+     */
+    private function overdueSentKeys(array $hit, array $offsets): array
+    {
+        $keys = [$this->sentKey($hit, 'overdue')];
+        foreach ($offsets as $offset) {
+            $keys[] = $this->sentKey($hit, (string) $offset);
+        }
+
+        return $keys;
+    }
+
+    /**
+     * @param  array<string, mixed>  $hit
+     */
+    private function sentKey(array $hit, string $offset): string
+    {
+        return (string) ($hit['kind'] ?? '').':'.(string) ($hit['key'] ?? '').':'.(string) ($hit['date'] ?? '').':'.$offset;
     }
 
     /**
