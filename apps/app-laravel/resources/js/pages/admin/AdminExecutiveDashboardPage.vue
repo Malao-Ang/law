@@ -6,7 +6,7 @@
   >
     <template #title-actions>
       <v-btn variant="tonal" class="text-none" prepend-icon="mdi-tune-variant" @click="customizeOpen = true">ปรับแต่งแดชบอร์ด</v-btn>
-      <v-btn variant="text" class="text-none" prepend-icon="mdi-refresh" :loading="loading" @click="load">รีเฟรช</v-btn>
+      <v-btn variant="text" class="text-none ml-3" prepend-icon="mdi-refresh" :loading="loading" @click="load">รีเฟรช</v-btn>
     </template>
 
     <v-alert v-if="errorMessage" type="error" variant="tonal" class="mb-4">{{ errorMessage }}</v-alert>
@@ -50,11 +50,10 @@
           </div>
         </v-card>
 
-        <!-- ตัวเลขหลัก TOR 3.3 -->
+        <!-- ตัวเลขหลัก -->
         <v-row v-else-if="key === 'kpis'" class="mb-1">
           <v-col cols="12" md="4">
             <v-card border rounded="lg" class="pa-4 h-100 d-flex flex-column">
-              <div class="text-caption text-medium-emphasis">TOR 3.3 ข้อ 1</div>
               <div class="text-subtitle-1 font-weight-bold">กฎหมายที่เกินกำหนดเวลา</div>
               <div class="dash-kpi__value" :class="stats.overdue.length ? 'text-error' : 'text-success'">
                 {{ stats.overdue.length }}<small>ฉบับ</small>
@@ -66,7 +65,6 @@
           </v-col>
           <v-col cols="12" md="4">
             <v-card border rounded="lg" class="pa-4 h-100 d-flex flex-column">
-              <div class="text-caption text-medium-emphasis">TOR 3.3 ข้อ 2</div>
               <div class="text-subtitle-1 font-weight-bold">อัตราการปฏิบัติตามกรอบเวลา</div>
               <div class="dash-kpi__value" :class="`text-${rateTone(stats.rate)}`">
                 <template v-if="stats.rate === null"><span class="text-h6">ยังคำนวณไม่ได้</span></template>
@@ -84,7 +82,6 @@
           </v-col>
           <v-col cols="12" md="4">
             <v-card border rounded="lg" class="pa-4 h-100 d-flex flex-column">
-              <div class="text-caption text-medium-emphasis">TOR 3.3 ข้อ 3</div>
               <div class="text-subtitle-1 font-weight-bold">ต้องดำเนินการเดือนหน้า ({{ data.next_month_label }})</div>
               <div class="dash-kpi__value" :class="stats.next.length ? 'text-warning' : ''">
                 {{ stats.next.length }}<small>ฉบับ</small>
@@ -100,7 +97,7 @@
         </v-row>
 
         <!-- ยังไม่มีผู้รับผิดชอบ -->
-        <v-alert v-else-if="key === 'owners' && stats.noOwner.length" type="warning" variant="tonal" density="comfortable" class="mb-4">
+        <v-alert v-else-if="key === 'owners' && stats.noOwner.length" type="warning" variant="tonal" density="comfortable" class="dash-owner-alert mt-3 mb-4">
           <div class="d-flex align-center flex-wrap ga-3">
             <span class="flex-grow-1">
               <b>{{ stats.noOwner.length }} ฉบับ</b>ที่เกินหรือใกล้ครบกำหนดยังไม่ได้กำหนดอีเมลผู้รับผิดชอบ
@@ -117,11 +114,11 @@
               <div class="text-subtitle-1 font-weight-bold">รายการที่ต้องเร่งแก้ไข</div>
               <div class="text-body-2 text-medium-emphasis">เรียงจากเร่งด่วนที่สุด กดชื่อเพื่อเปิดกฎหมาย หรือส่งอีเมลเตือนผู้รับผิดชอบจากแถวได้เลย</div>
             </div>
-            <v-btn-toggle v-model="queueTab" mandatory variant="outlined" density="comfortable" color="admin-primary" class="dash-tabs">
-              <v-btn v-for="tab in queueTabs" :key="tab.value" :value="tab.value" class="text-none">
-                {{ tab.label }}<v-chip size="x-small" class="ml-2">{{ queueLists[tab.value].length }}</v-chip>
-              </v-btn>
-            </v-btn-toggle>
+            <v-chip-group v-model="queueTab" mandatory selected-class="dash-tab--active" class="dash-tabs">
+              <v-chip v-for="tab in queueTabs" :key="tab.value" :value="tab.value" variant="outlined" class="dash-tab">
+                {{ tab.label }}<span class="dash-tab__count">{{ queueLists[tab.value].length }}</span>
+              </v-chip>
+            </v-chip-group>
           </div>
           <v-table density="comfortable" class="dash-table">
             <thead>
@@ -218,7 +215,7 @@
         <!-- งานค้างอยู่ขั้นตอนไหน -->
         <v-card v-else-if="key === 'pipeline'" border rounded="lg" class="pa-4 mb-4">
           <div class="text-subtitle-1 font-weight-bold">งานค้างอยู่ขั้นตอนไหน</div>
-          <div class="text-body-2 text-medium-emphasis mb-3">จำนวนฉบับในแต่ละขั้นตอนตาม TOR 3.2 กรอบสีแดงคือขั้นตอนที่มีงานเกินกำหนดค้างมากที่สุด</div>
+          <div class="text-body-2 text-medium-emphasis mb-3">จำนวนฉบับในแต่ละขั้นตอน กรอบสีแดงคือขั้นตอนที่มีงานเกินกำหนดค้างมากที่สุด</div>
           <div class="dash-pipeline">
             <div v-for="stage in pipeline.stages" :key="stage.label" class="dash-pipeline__stage" :class="{ 'dash-pipeline__stage--hot': stage.hot }">
               <div class="dash-pipeline__num">{{ stage.count }}</div>
@@ -366,7 +363,7 @@ interface Prefs {
 const SECTION_KEYS: SectionKey[] = ['brief', 'kpis', 'owners', 'queue', 'watch', 'pipeline', 'trend'];
 const sectionNames: Record<SectionKey, string> = {
   brief: 'สรุปวันนี้',
-  kpis: 'ตัวเลขหลัก 3 ตัว (TOR 3.3)',
+  kpis: 'ตัวเลขหลัก 3 ตัว',
   owners: 'เตือนเมื่อยังไม่มีผู้รับผิดชอบ',
   queue: 'รายการที่ต้องเร่งแก้ไข',
   watch: 'กฎหมายที่ต้องจับตา',
@@ -772,11 +769,40 @@ button.dash-brief__item:focus-visible {
   color: #64748b;
 }
 
-.dash-tabs {
-  height: 40px;
+.dash-owner-alert :deep(.v-alert__prepend) {
+  align-self: center;
 }
-.dash-tabs .v-btn {
-  min-width: 104px;
+
+.dash-tabs :deep(.v-slide-group__content) {
+  gap: 8px;
+}
+.dash-tab {
+  height: 36px !important;
+  margin: 0 !important;
+  padding: 0 14px !important;
+  border-color: #d9e0ea !important;
+  color: #334155 !important;
+  font-weight: 600;
+}
+.dash-tab__count {
+  margin-left: 8px;
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #475569;
+  font-size: 0.75rem;
+  line-height: 20px;
+  text-align: center;
+}
+.dash-tab--active {
+  background: rgb(var(--v-theme-admin-primary)) !important;
+  border-color: rgb(var(--v-theme-admin-primary)) !important;
+  color: #fff !important;
+}
+.dash-tab--active .dash-tab__count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
 }
 
 .dash-table :deep(thead th) {
